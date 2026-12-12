@@ -5,13 +5,21 @@ A personal, rules-based swing trading model. It produces signals and backtests.
 
 ## Setup (VS Code)
 
-```bash
+**Windows (PowerShell):**
+
+```powershell
+cd $HOME\Documents
+git clone https://github.com/rkplank/bread-quant
+cd bread-quant
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned   # one time, if activation is blocked
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-pytest -q                          # mechanics tests on fake data, no internet needed
+python -m pytest -q                # mechanics tests on fake data, no internet needed
 python run_backtest.py             # downloads ~10 years of daily prices, then runs
 ```
+
+**Mac / Linux:** same steps, but activate with `source .venv/bin/activate`.
 
 Outputs go to `results/` (`equity.png`, `equity.csv`, `trades.csv`). Price data is
 cached in `data_cache/`; add `--refresh` to re-download.
