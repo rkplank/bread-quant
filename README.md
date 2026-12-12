@@ -63,6 +63,12 @@ python run_backtest.py --no-market-filter
 - **Beat SPY on a risk-adjusted basis**, not just total return. If a strategy has twice
   SPY's drawdown for the same return, it's a worse deal.
 
+## Robustness check
+
+`python robustness.py` (3-5 minutes) checks whether the edge is real: worst drawdown
+and year-by-year results, results without the biggest winners, 20 random half-universes,
+and what happens when you nudge one rule at a time. Pick rules using the in-sample columns.
+
 ## Pick tracker
 
 Log every stock call (ZipTrader's, yours, anyone's) in `tracker/picks.csv`:
@@ -93,5 +99,6 @@ bread/indicators.py  SMA, ATR, momentum, breakout helpers (no lookahead)
 bread/backtest.py    strategy rules, portfolio simulation, metrics
 run_backtest.py      CLI: run, compare with SPY, save results
 score_picks.py       score the pick tracker
+robustness.py        is the edge real or hindsight luck?
 tests/               mechanics tests on synthetic prices
 ```
