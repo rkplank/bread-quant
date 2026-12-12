@@ -6,6 +6,8 @@ Swap in a survivorship-free source (Norgate, Sharadar) later if this goes live.
 """
 from __future__ import annotations
 
+import json
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -18,6 +20,17 @@ def _cache_path(ticker: str) -> Path:
     return CACHE_DIR / f"{ticker.upper()}.csv"
 
 
+def _meta_path() -> Path:
+    return CACHE_DIR / "_meta.json"
+
+
+def _load_meta() -> dict:
+    try:
+        return json.loads(_meta_path().read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
 def load_prices(
     tickers: list[str],
     start: str = "2012-01-01",
@@ -27,7 +40,17 @@ def load_prices(
     """Return {ticker: DataFrame[Open, High, Low, Close, Volume]} with split/dividend-adjusted prices."""
     CACHE_DIR.mkdir(exist_ok=True)
     out: dict[str, pd.DataFrame] = {}
-    to_fetch = [t for t in tickers if refresh or not _cache_path(t).exists()]
+    meta = _load_meta()
+    # Re-download if not cached, stale (not fetched today), or built for a later start date.
+    def stale(t: str) -> bool:
+        p = _cache_path(t)
+        return (
+            not p.exists()
+            or date.fromtimestamp(p.stat().st_mtime) < date.today()
+            or meta.get(t.upper(), "9999") > start
+        )
+
+    to_fetch = [t for t in tickers if refresh or stale(t)]
 
     if to_fetch:
         import yfinance as yf
@@ -47,6 +70,8 @@ def load_prices(
                 print(f"[data] no data for {t}, skipping")
                 continue
             df.to_csv(_cache_path(t))
+            meta[t.upper()] = start
+        _meta_path().write_text(json.dumps(meta, indent=1))
 
     for t in tickers:
         p = _cache_path(t)

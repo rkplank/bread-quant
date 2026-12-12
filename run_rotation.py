@@ -58,7 +58,7 @@ def main() -> None:
     cfg = RotationConfig(top_n=a.top_n, rebalance=a.rebalance)
     eq, holdings, _ = run_rotation(prices, cfg)
     spy_eq = spy["Close"].reindex(eq.index).ffill()
-    spy_eq = spy_eq / spy_eq.iloc[0] * cfg.start_equity
+    spy_eq = spy_eq / spy_eq.dropna().iloc[0] * cfg.start_equity
 
     print(f"Rotation: top {cfg.top_n}, rebalance {cfg.rebalance}, {eq.index[0].date()} to {eq.index[-1].date()}")
     print(show(pd.DataFrame({"rotation": block(eq), "SPY": block(spy_eq)}).T))
