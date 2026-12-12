@@ -109,6 +109,8 @@ run_backtest.py      CLI: run, compare with SPY, save results
 score_picks.py       score the pick tracker
 robustness.py        is the edge real or hindsight luck?
 run_rotation.py      ETF rotation backtest + current signal
+scout_check.py       live levels, stops and sizing for scout ideas
+scout/               weekly scout process, template and watchlists
 bread/rotation.py    rotation rules
 tests/               mechanics tests on synthetic prices
 ```
