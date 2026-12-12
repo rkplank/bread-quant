@@ -31,3 +31,18 @@ def test_equity_tracks_held_asset():
     # Fully invested in UP after the first rebalance: equity should grow ~0.2%/day.
     daily = eq.pct_change().dropna()
     assert abs(daily.iloc[-50:].mean() - 0.002) < 1e-4
+
+
+def test_synthetic_leverage_and_trend_filter():
+    from run_trend_leverage import Rule, synthetic_leveraged, trend_weights
+    from bread.rotation import simulate_weights
+    q = make(np.concatenate([trend(300, 0.002), trend(200, -0.003, 100 * 1.002 ** 300)]))
+    x2 = synthetic_leveraged(q, 2, fee=0.0)
+    r1, r2 = q["Close"].pct_change().iloc[5], x2["Close"].pct_change().iloc[5]
+    assert abs(r2 - 2 * r1) < 1e-9
+    safe = synthetic_leveraged(make(np.full(500, 50.0)), 1, fee=0.0)
+    tw = trend_weights(q["Close"], "X2", "SAFE", Rule(sma=100))
+    eq, hold = simulate_weights({"X2": x2, "SAFE": safe}, tw, cost_bps=0)
+    # It must exit to SAFE during the downtrend, so it ends far above buy & hold of X2.
+    assert eq.iloc[-1] / eq.iloc[0] > x2["Close"].iloc[-1] / x2["Close"].iloc[100]
+    assert list(hold.values())[-1] == {"SAFE": 1.0}

@@ -25,3 +25,12 @@ def momentum(close: pd.Series, lookback: int = 126, skip: int = 5) -> pd.Series:
 def prior_high(close: pd.Series, n: int = 20) -> pd.Series:
     """Highest close of the previous n days (excludes today), for breakout tests."""
     return close.shift(1).rolling(n, min_periods=n).max()
+
+
+def rsi(close: pd.Series, n: int = 14) -> pd.Series:
+    """Wilder's RSI."""
+    delta = close.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / n, min_periods=n, adjust=False).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / n, min_periods=n, adjust=False).mean()
+    rs = gain / loss.replace(0, float("nan"))
+    return (100 - 100 / (1 + rs)).fillna(100.0).where(loss.notna())

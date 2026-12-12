@@ -41,6 +41,17 @@ class Config:
     slippage_bps: float = 10.0        # per side
     market: str = "SPY"
     use_market_filter: bool = True
+    # Setup selection: "breakout" (v1), "rsi_pullback", "rsi_volume", "ma_cross"
+    setup: str = "breakout"
+    rsi_len: int = 2
+    rsi_entry: float = 10.0       # rsi_pullback: buy when RSI below this; rsi_volume: RSI crosses up through it
+    rsi_exit: float = 70.0        # exit when RSI closes above this (mean-reversion setups)
+    exit_sma: int = 5             # rsi_pullback: also exit when close > this SMA (0 = off)
+    trend_sma: int = 200          # mean-reversion setups only buy above this SMA (0 = off)
+    fast_sma: int = 9
+    slow_sma: int = 20
+    vol_mult: float = 1.5         # volume must be >= vol_mult x 20-day average (rsi_volume, ma_cross)
+    max_hold: int = 0             # exit after this many days no matter what (0 = off)
 
 
 @dataclass
@@ -75,10 +86,37 @@ def _prepare(prices: dict[str, pd.DataFrame], cfg: Config) -> dict[str, pd.DataF
         d["prev_atr"] = d["atr"].shift(1)
         d["prev_close"] = c.shift(1)
         d["dvol"] = (c * d["Volume"]).rolling(20, min_periods=20).mean()
-        d["signal"] = (
-            (c > d["hi"]) & (c > d["sma50"]) & (d["sma50"] > d["sma200"])
-            & (c >= cfg.min_price) & (d["dvol"] >= cfg.min_dollar_vol)
-        )
+        liquid = (c >= cfg.min_price) & (d["dvol"] >= cfg.min_dollar_vol)
+        trend_ok = c > ind.sma(c, cfg.trend_sma) if cfg.trend_sma else pd.Series(True, index=c.index)
+        vol_ok = d["Volume"] >= cfg.vol_mult * d["Volume"].rolling(20, min_periods=20).mean().shift(1)
+        r = ind.rsi(c, cfg.rsi_len)
+        d["rsi"] = r
+        exit_sig = pd.Series(False, index=c.index)
+        if cfg.setup == "breakout":
+            entry = (c > d["hi"]) & (c > d["sma50"]) & (d["sma50"] > d["sma200"])
+            d["rank"] = d["mom"]
+        elif cfg.setup == "rsi_pullback":
+            # Buy a short-term oversold dip inside a long-term uptrend.
+            entry = trend_ok & (r < cfg.rsi_entry)
+            exit_sig = r > cfg.rsi_exit
+            if cfg.exit_sma:
+                exit_sig |= c > ind.sma(c, cfg.exit_sma)
+            d["rank"] = -r
+        elif cfg.setup == "rsi_volume":
+            # RSI crosses back up through the oversold line on above-average volume.
+            entry = trend_ok & (r > cfg.rsi_entry) & (r.shift(1) <= cfg.rsi_entry) & vol_ok
+            exit_sig = r > cfg.rsi_exit
+            d["rank"] = d["Volume"] / d["Volume"].rolling(20, min_periods=20).mean()
+        elif cfg.setup == "ma_cross":
+            # Fast SMA crosses above slow SMA on above-average volume; exit on the cross back down.
+            f, sl = ind.sma(c, cfg.fast_sma), ind.sma(c, cfg.slow_sma)
+            entry = trend_ok & (f > sl) & (f.shift(1) <= sl.shift(1)) & vol_ok
+            exit_sig = f < sl
+            d["rank"] = d["mom"]
+        else:
+            raise ValueError(f"unknown setup {cfg.setup}")
+        d["signal"] = entry & liquid
+        d["exit_sig"] = exit_sig
         out[t] = d
     return out
 
@@ -160,9 +198,13 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
             row = data[t].loc[date]
             p.days_held += 1
             p.highest_close = max(p.highest_close, row["Close"])
-            if np.isfinite(row["atr"]):
+            if cfg.trail_atr > 0 and np.isfinite(row["atr"]):
                 p.stop = max(p.stop, p.highest_close - cfg.trail_atr * row["atr"])
-            if p.days_held >= cfg.time_stop_days and row["Close"] < p.entry_price + p.atr_at_entry:
+            if bool(row["exit_sig"]):
+                pending_exits[t] = "exit_signal"
+            elif cfg.max_hold and p.days_held >= cfg.max_hold:
+                pending_exits[t] = "max_hold"
+            elif p.days_held >= cfg.time_stop_days and row["Close"] < p.entry_price + p.atr_at_entry:
                 pending_exits[t] = "time_stop"
 
         equity = cash + sum(
@@ -172,9 +214,10 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
 
         if bool(regime_ok.get(date, False)):
             cands = [
-                (data[t].at[date, "mom"], t) for t in tradables
+                (data[t].at[date, "rank"], t) for t in tradables
                 if t not in positions and date in data[t].index and bool(data[t].at[date, "signal"])
             ]
+            cands = [(-np.inf if pd.isna(k) else k, t) for k, t in cands]
             cands.sort(reverse=True)
             slots = cfg.max_positions - len(positions) + len(pending_exits)
             pending_entries = [t for _, t in cands[: max(slots, 0)]]

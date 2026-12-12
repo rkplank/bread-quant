@@ -98,7 +98,7 @@ def main() -> None:
           + (f" + {slots}/{cfg.top_n} in {cfg.cash}" if slots else "")
           + f"  (each {1 / cfg.top_n:.0%})")
     last = list(holdings.items())[-1]
-    print(f"  Last executed rebalance {last[0].date()}: {last[1]}")
+    print(f"  Last change in holdings {last[0].date()}: {last[1]}")
 
     RESULTS.mkdir(exist_ok=True)
     pd.DataFrame({"rotation": eq, "spy": spy_eq}).to_csv(RESULTS / "rotation_equity.csv")

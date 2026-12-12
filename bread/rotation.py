@@ -61,44 +61,50 @@ def target_weights(close: pd.DataFrame, cfg: RotationConfig) -> pd.DataFrame:
     return pd.DataFrame(rows).T
 
 
-def run_rotation(prices: dict[str, pd.DataFrame], cfg: RotationConfig | None = None):
-    cfg = cfg or RotationConfig()
-    if cfg.cash not in prices:
-        raise ValueError(f"cash ETF {cfg.cash} must be in prices")
-    close, opn = _panel(prices, "Close"), _panel(prices, "Open")
-    tw = target_weights(close, cfg)
-    if tw.empty:
-        raise ValueError("not enough history to compute any signal")
+def simulate_weights(prices: dict[str, pd.DataFrame], tw: pd.DataFrame,
+                     cost_bps: float = 5.0, start_equity: float = 10_000.0):
+    """Simulate target weights decided at a close (rows of tw) and traded at the next open.
 
+    Returns (equity series, {execution date: weights} for each change in holdings).
+    """
+    close, opn = _panel(prices, "Close"), _panel(prices, "Open")
+    tw = tw.reindex(columns=close.columns, fill_value=0.0)
     idx = close.index
-    exec_day = {idx[idx.get_loc(d) + 1]: d for d in tw.index}  # trade next open
-    first = min(exec_day)
-    days = idx[idx >= first]
+    exec_day = {idx[idx.get_loc(d) + 1]: d for d in tw.index if idx.get_loc(d) + 1 < len(idx)}
+    if not exec_day:
+        raise ValueError("not enough history to compute any signal")
+    days = idx[idx >= min(exec_day)]
 
     w = pd.Series(0.0, index=close.columns)
-    equity, eq_rows, holdings = cfg.start_equity, [], {}
-    for i, d in enumerate(days):
+    equity, eq_rows, holdings = start_equity, [], {}
+    for d in days:
         prev = idx[idx.get_loc(d) - 1]
         c0, o1, c1 = close.loc[prev], opn.loc[d], close.loc[d]
         if d in exec_day:
             new_w = tw.loc[exec_day[d]]
-            # Overnight move on old weights, then trade at the open, then intraday on new weights.
-            r_night = (w * (o1 / c0 - 1)).fillna(0).sum()
-            equity *= 1 + r_night
+            # Overnight move on old weights, trade at the open, then intraday on new weights.
+            equity *= 1 + (w * (o1 / c0 - 1)).fillna(0).sum()
             turnover = (new_w - w).abs().sum()
-            equity *= 1 - turnover * cfg.cost_bps / 10_000
-            r_day = (new_w * (c1 / o1 - 1)).fillna(0).sum()
-            equity *= 1 + r_day
-            # Drift weights to the close.
+            equity *= 1 - turnover * cost_bps / 10_000
+            equity *= 1 + (new_w * (c1 / o1 - 1)).fillna(0).sum()
             grown = new_w * (c1 / o1).fillna(1)
-            w = grown / grown.sum() if grown.sum() > 0 else new_w
-            holdings[d] = new_w[new_w > 0].round(3).to_dict()
+            if turnover > 0.02 or not holdings:
+                holdings[d] = new_w[new_w > 0].round(3).to_dict()
         else:
-            r = (w * (c1 / c0 - 1)).fillna(0).sum()
-            equity *= 1 + r
+            equity *= 1 + (w * (c1 / c0 - 1)).fillna(0).sum()
             grown = w * (c1 / c0).fillna(1)
-            w = grown / grown.sum() if grown.sum() > 0 else w
+        w = grown / grown.sum() if grown.sum() > 0 else grown
         eq_rows.append((d, equity))
 
-    eq = pd.Series(dict(eq_rows), name="equity")
+    return pd.Series(dict(eq_rows), name="equity"), holdings
+
+
+def run_rotation(prices: dict[str, pd.DataFrame], cfg: RotationConfig | None = None):
+    cfg = cfg or RotationConfig()
+    if cfg.cash not in prices:
+        raise ValueError(f"cash ETF {cfg.cash} must be in prices")
+    tw = target_weights(_panel(prices, "Close"), cfg)
+    if tw.empty:
+        raise ValueError("not enough history to compute any signal")
+    eq, holdings = simulate_weights(prices, tw, cfg.cost_bps, cfg.start_equity)
     return eq, holdings, tw

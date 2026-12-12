@@ -71,6 +71,20 @@ small caps, international, bonds, gold and cash (BIL), tests 32 setting combinat
 which includes the 2008 crash. Use `--top-n 1` for the most concentrated version and
 `--no-grid` to skip the robustness grid.
 
+## RSI / moving-average / volume setups
+
+`python run_setups.py` compares classic setups on broad ETFs (fair test) and the growth stock
+list (optimistic, also shown minus its top 5 winners): RSI(2) pullback, RSI(14) pullback,
+RSI(14) cross-up with volume, 9/20 SMA cross with volume, and the v1 breakout without a time stop.
+Plug in your own numbers, e.g.
+`python run_setups.py --setup rsi_volume --rsi-len 14 --rsi-entry 30 --vol-mult 2`.
+
+## Trend-filtered leverage (Roth engine candidate)
+
+`python run_trend_leverage.py` holds QQQ, 2x or 3x Nasdaq exposure only while QQQ is above its
+200-day SMA, else IEF. Leverage is rebuilt synthetically from QQQ so the test includes the
+2000-2002 crash. Includes a robustness grid and the current signal.
+
 ## Robustness check
 
 `python robustness.py` (3-5 minutes) checks whether the edge is real: worst drawdown
@@ -109,6 +123,9 @@ run_backtest.py      CLI: run, compare with SPY, save results
 score_picks.py       score the pick tracker
 robustness.py        is the edge real or hindsight luck?
 run_rotation.py      ETF rotation backtest + current signal
+run_setups.py        RSI / MA / volume setup comparison
+run_trend_leverage.py trend-filtered 1x/2x/3x Nasdaq
+bread/rotation.py    also simulate_weights() for any weight-based strategy
 scout_check.py       live levels, stops and sizing for scout ideas
 scout/               weekly scout process, template and watchlists
 bread/rotation.py    rotation rules
