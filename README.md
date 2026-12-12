@@ -1,0 +1,89 @@
+# bread-quant
+
+A personal, rules-based swing trading model. It produces signals and backtests.
+**You place every trade yourself** in Fidelity Trader+.
+
+## Setup (VS Code)
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pytest -q                          # mechanics tests on fake data, no internet needed
+python run_backtest.py             # downloads ~10 years of daily prices, then runs
+```
+
+Outputs go to `results/` (`equity.png`, `equity.csv`, `trades.csv`). Price data is
+cached in `data_cache/`; add `--refresh` to re-download.
+
+## Strategy v1: momentum swing
+
+Every rule is decided at the close, and you act on it at the next day's open.
+
+| Step | Rule |
+|---|---|
+| Market filter | Only open new trades when SPY is above its 200-day average |
+| Liquidity | Price ≥ $5, 20-day avg dollar volume ≥ $20M |
+| Trend | Close > 50-day SMA > 200-day SMA |
+| Trigger | Close breaks above the prior 20-day high |
+| Ranking | Strongest 6-month momentum first (skipping the last week) |
+| Initial stop | Entry − 2 × ATR(14) |
+| Trailing stop | Highest close since entry − 3 × ATR, only ever moves up |
+| Time stop | After 10 trading days, sell if the trade isn't up at least 1 ATR |
+| Sizing | Risk 3% of equity between entry and stop, max 30% of equity per position, max 5 positions |
+| Costs | 0.10% slippage each way |
+
+Try variations from the command line, for example:
+
+```bash
+python run_backtest.py --risk 0.02 --max-positions 4 --time-stop 15
+python run_backtest.py --tickers PLTR NVDA AMD SENS --start 2018-01-01
+python run_backtest.py --no-market-filter
+```
+
+## How to read results honestly
+
+- **In-sample vs out-of-sample.** Results are split at `--split-date` (2020-01-01 by default).
+  Tune rules by looking at in-sample results only. The out-of-sample block is the real test,
+  and it only works once. If you keep tweaking until it looks good, it's no longer out-of-sample.
+- **Survivorship bias.** Yahoo data and the default ticker list only include stocks that still
+  exist and did well enough to be famous. Real results will be worse. A survivorship-free data
+  source (Norgate, Sharadar) is the upgrade if this ever runs real money.
+- **What matters most:** max drawdown (can you live through it?), expectancy in R
+  (average gain per trade in units of risk; anything above about 0.2R after costs is good),
+  and the number of trades (fewer than ~100 is mostly noise).
+- **Beat SPY on a risk-adjusted basis**, not just total return. If a strategy has twice
+  SPY's drawdown for the same return, it's a worse deal.
+
+## Pick tracker
+
+Log every stock call (ZipTrader's, yours, anyone's) in `tracker/picks.csv`:
+
+```
+date,ticker,source,direction,thesis,link
+2026-12-15,SENS,ZipTrader,long,Eversense 365 rollout,https://youtube.com/...
+```
+
+Then run `python score_picks.py --source ZipTrader`. It measures each pick from the next
+day's open over 5, 20, 60 and 120 trading days against SPY, plus the worst dip in the first
+20 days. Over time this shows whether a source's calls actually beat the market, and over what
+holding period.
+
+## Roadmap
+
+1. Run v1 on real data and review the trades together.
+2. Daily signal script: the morning list of entries, stop levels and exits to place in Trader+.
+3. Catalyst sleeve: earnings dates and post-earnings drift.
+4. Options overlay for the brokerage: 60+ day calls in place of shares for top signals.
+5. Paper-track 4–6 weeks before the Roth goes live.
+
+## Layout
+
+```
+bread/data.py        price download and cache (yfinance)
+bread/indicators.py  SMA, ATR, momentum, breakout helpers (no lookahead)
+bread/backtest.py    strategy rules, portfolio simulation, metrics
+run_backtest.py      CLI: run, compare with SPY, save results
+score_picks.py       score the pick tracker
+tests/               mechanics tests on synthetic prices
+```
