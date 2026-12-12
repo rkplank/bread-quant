@@ -106,6 +106,14 @@ def main() -> None:
         eq, hold = simulate_weights(universe, tw)
         rows[f"{name} + trend filter"] = block(eq)
         curves[name] = (eq, hold)
+    # Blends: a buy-and-hold QQQ core that never sells, plus a 2x sleeve that only runs
+    # while the trend is up (in IEF otherwise). Exposure: core + 2 x sleeve when on.
+    base_tw = trend_weights(qqq["Close"], "QQQx2", a.safe, rule)
+    for core in (0.5, 0.7):
+        tw = base_tw * (1 - core)
+        tw["QQQ"] = core
+        eq, hold = simulate_weights(universe, tw)
+        rows[f"{core:.0%} QQQ hold + {1 - core:.0%} 2x filtered"] = block(eq)
     spy = raw["SPY"]["Close"].loc[qqq.index[0]:]
     rows["SPY buy & hold"] = block(spy / spy.iloc[0] * 10_000)
 
