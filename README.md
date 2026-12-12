@@ -63,6 +63,14 @@ python run_backtest.py --no-market-filter
 - **Beat SPY on a risk-adjusted basis**, not just total return. If a strategy has twice
   SPY's drawdown for the same return, it's a worse deal.
 
+## ETF rotation (Roth)
+
+`python run_rotation.py` backtests a monthly ETF momentum rotation over US sectors,
+small caps, international, bonds, gold and cash (BIL), tests 32 setting combinations, and prints
+**the current signal**: which ETFs the rule would hold right now. In-sample is 2007-2019,
+which includes the 2008 crash. Use `--top-n 1` for the most concentrated version and
+`--no-grid` to skip the robustness grid.
+
 ## Robustness check
 
 `python robustness.py` (3-5 minutes) checks whether the edge is real: worst drawdown
@@ -100,5 +108,7 @@ bread/backtest.py    strategy rules, portfolio simulation, metrics
 run_backtest.py      CLI: run, compare with SPY, save results
 score_picks.py       score the pick tracker
 robustness.py        is the edge real or hindsight luck?
+run_rotation.py      ETF rotation backtest + current signal
+bread/rotation.py    rotation rules
 tests/               mechanics tests on synthetic prices
 ```
