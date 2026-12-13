@@ -32,6 +32,10 @@ Columns:
                   so subtracting it removes most of that bias.
   edge_bydate_h   same, but each signal date counts once (so one crash day with 300 events
                   doesn't dominate)
+  edge_vm_h       edge vs random days of stocks in the SAME volatility decile (60-day vol). Our universe
+                  is today's S&P 1500, so volatile stocks that later died are missing; survivors among
+                  volatile stocks look great. Signals that fire on volatile stocks inherit that. This
+                  column removes most of it.
   mae20           mean worst low within 20 days vs entry (how much pain to sit through)
 
 A rule is only worth building on if edge is positive in BOTH periods (pre-2020 and 2020+),
@@ -123,7 +127,7 @@ def _vals(df: pd.DataFrame) -> pd.Series:
 
 
 def study(p: dict[str, pd.DataFrame], sigs: dict[str, pd.DataFrame], eligible: pd.DataFrame,
-          bench: str, split: pd.Timestamp, cool: int) -> pd.DataFrame:
+          bench: str, split: pd.Timestamp, cool: int, vdec: pd.DataFrame | None = None) -> pd.DataFrame:
     fwd = {hz: forward(p, hz) for hz in HORIZONS}
     xs = {hz: fwd[hz].sub(fwd[hz][bench], axis=0) for hz in HORIZONS}   # stock minus SPY
     worst = mae(p)
@@ -162,6 +166,17 @@ def study(p: dict[str, pd.DataFrame], sigs: dict[str, pd.DataFrame], eligible: p
                 r[f"hit_{hz}"] = (ef > 0).mean() if len(ef) else np.nan
                 r[f"edge_{hz}"] = ex.mean() - base
                 r[f"edge_bydate_{hz}"] = ex.groupby(level=0).mean().mean() - base_bd
+                if vdec is not None and not index_sig:
+                    # Volatility-matched: compare each event with random days of stocks in the same
+                    # volatility decile. Survivorship bias is biggest in volatile stocks, so this is fairer.
+                    vkey = ("vm", pname, hz)
+                    if vkey not in base_cache:
+                        d_all = _vals(vdec.loc[pm][base_mask.loc[pm]])
+                        bxa = _vals(x[base_mask.loc[pm]])
+                        j = pd.concat([bxa.rename("x"), d_all.rename("d")], axis=1, join="inner")
+                        base_cache[vkey] = j.groupby("d")["x"].mean()
+                    j = pd.concat([ex.rename("x"), _vals(vdec.loc[pm][ev]).rename("d")], axis=1, join="inner")
+                    r[f"edge_vm_{hz}"] = (j["x"] - j["d"].map(base_cache[vkey])).mean() if len(j) else np.nan
             r["mae20"] = _vals(worst.loc[pm][ev]).mean()
             rows.append(r)
     return pd.DataFrame(rows)
@@ -186,14 +201,16 @@ def main() -> None:
     c, v = p["Close"], p["Volume"]
     eligible = ((c * v).rolling(20).mean() >= a.min_dollar_vol) & (c >= a.min_price)
     eligible[["SPY", "QQQ"]] = False                      # stock signals only on stocks
-    res = study(p, signals(p), eligible, "SPY", pd.Timestamp(a.split), a.cooldown)
+    vol60 = c.pct_change().rolling(60).std().where(eligible)
+    vdec = np.floor(vol60.rank(axis=1, pct=True).clip(upper=0.9999) * 10)
+    res = study(p, signals(p), eligible, "SPY", pd.Timestamp(a.split), a.cooldown, vdec)
 
     out = Path("results")
     out.mkdir(exist_ok=True)
     res.to_csv(out / "zip_rules.csv", index=False)
     pd.set_option("display.width", 200, "display.max_columns", 30)
     show = ["signal", "period", "n", "months"] + [f"edge_{h}" for h in HORIZONS] + \
-           [f"edge_bydate_{h}" for h in (10, 252)] + ["hit_252", "mae20"]
+           [f"edge_bydate_{h}" for h in (10, 252)] + [f"edge_vm_{h}" for h in (10, 252)] + ["hit_252", "mae20"]
     fmt = res[show].copy()
     for col in show[4:]:
         fmt[col] = (fmt[col] * 100).round(1)
