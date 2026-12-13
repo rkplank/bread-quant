@@ -4,7 +4,7 @@ Why: scheduled earnings are the biggest known cause of big next-day moves, so th
 radar should know when a stock reports. Free data, no API key.
 
 History: every US company files an 8-K with Item 2.02 ("Results of Operations") when it
-releases earnings. EDGAR's submissions API lists each filing with its acceptance timestamp,
+releases earnings. EDGAR's submissions API lists each filing with its acceptance timestamp (UTC),
 so we can tell after-close reports (move happens next session) from pre-open reports (move
 happens the same session). Coverage is roughly 2004+ for the companies in our universe.
 
@@ -98,12 +98,19 @@ def parse_filings(block: dict) -> pd.DataFrame:
 
 
 def _accepted_et(s: pd.Series) -> pd.Series:
-    """EDGAR acceptanceDateTime strings end in 'Z' but are Eastern time; drop the zone."""
+    """Raw EDGAR acceptanceDateTime ('...Z') -> naive UTC timestamps (what the cache stores)."""
     return pd.to_datetime(s.str.replace("Z", "", regex=False).str.slice(0, 19), errors="coerce")
 
 
+def to_eastern(ts) -> pd.Series:
+    """Cached UTC timestamps -> naive US/Eastern wall time (handles daylight saving).
+    Checked on the user's data (Dec 2026): 46% of filings stamped 20-22h UTC = 16-18h ET after-close."""
+    t = pd.to_datetime(pd.Series(ts), errors="coerce")
+    return t.dt.tz_localize("UTC").dt.tz_convert("America/New_York").dt.tz_localize(None)
+
+
 def edgar_earnings(ticker: str, refresh: bool = False) -> pd.DataFrame:
-    """All Item 2.02 8-K filings for a ticker: columns filed (date), accepted (ET timestamp)."""
+    """All Item 2.02 8-K filings for a ticker: columns filed (date), accepted (UTC timestamp)."""
     EARN_DIR.mkdir(parents=True, exist_ok=True)
     path = EARN_DIR / f"{ticker.upper()}.csv"
     if path.exists() and not refresh:
@@ -175,7 +182,7 @@ def earnings_panel(tickers: list[str], dates, refresh: bool = False, verbose: bo
             df = pd.DataFrame(columns=["accepted"])
         if df.empty:
             missing.append(t)
-        events[t] = list(pd.to_datetime(df["accepted"]))
+        events[t] = list(to_eastern(df["accepted"]).dropna())
     if missing and verbose:
         print(f"[earnings] no EDGAR earnings found for {len(missing)} tickers (e.g. {', '.join(missing[:8])})")
     return events_to_panel(events, dates)

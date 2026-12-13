@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bread.earnings import events_to_panel, parse_filings, reaction_day, reports_tonight, _accepted_et
+from bread.earnings import events_to_panel, parse_filings, reaction_day, reports_tonight, to_eastern, _accepted_et
 from bread.overfit import deflated_sharpe, expected_max_sharpe, pbo, probabilistic_sharpe
 
 SESSIONS = pd.bdate_range("2026-01-05", "2026-01-16")  # Mon Jan 5 .. Fri Jan 16
@@ -19,9 +19,12 @@ def test_parse_filings_keeps_only_8k_item_202():
     assert out["filed"].tolist() == ["2026-01-06", "2026-01-12"]
 
 
-def test_accepted_is_read_as_eastern_wall_time():
-    s = _accepted_et(pd.Series(["2026-01-06T16:05:12.000Z"]))
-    assert s.iloc[0] == pd.Timestamp("2026-01-06 16:05:12")
+def test_accepted_utc_converts_to_eastern_with_dst():
+    s = _accepted_et(pd.Series(["2026-01-06T21:05:12.000Z", "2026-07-07T11:30:00.000Z"]))
+    et = to_eastern(s)
+    assert et.iloc[0] == pd.Timestamp("2026-01-06 16:05:12")   # EST, UTC-5: after close
+    assert et.iloc[1] == pd.Timestamp("2026-07-07 07:30:00")   # EDT, UTC-4: pre-open, same-day reaction
+    assert reaction_day(et.iloc[1], pd.bdate_range("2026-07-06", "2026-07-10")) == pd.Timestamp("2026-07-07")
 
 
 def test_reaction_day_after_close_is_next_session_and_preopen_is_same():

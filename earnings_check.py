@@ -17,22 +17,23 @@ import numpy as np
 import pandas as pd
 
 from bread.data import load_prices
-from bread.earnings import EARN_DIR, earnings_panel
+from bread.earnings import EARN_DIR, earnings_panel, to_eastern
 from bread.universe import sp1500
 from vol_radar import SPLIT, evaluate, panels
 
 
 def timestamp_sanity() -> None:
-    """EDGAR timestamps should be Eastern: most earnings 8-Ks land ~16:00-17:00 or ~06:00-08:00."""
+    """After conversion to Eastern, most earnings 8-Ks should land ~16:00-17:00 or ~06:00-08:00."""
     stamps = []
     for f in EARN_DIR.glob("*.csv"):
         if not f.name.startswith("_"):
             stamps += pd.read_csv(f, usecols=["accepted"])["accepted"].tolist()
-    h = pd.to_datetime(pd.Series(stamps), errors="coerce").dt.hour.dropna()
-    after_close_et, after_close_utc = h.between(16, 18).mean(), h.between(20, 22).mean()
-    print(f"Filings: {len(h):,}. Share stamped 16-18h: {after_close_et:.0%}, 20-22h: {after_close_utc:.0%}")
-    if after_close_utc > after_close_et:
-        print("WARNING: timestamps look like UTC, not Eastern. Tell Claude; the event days would be off.")
+    h = to_eastern(stamps).dt.hour.dropna()
+    pre, post, mid = h.between(4, 9).mean(), h.between(16, 19).mean(), h.between(10, 15).mean()
+    print(f"Filings: {len(h):,}. Eastern time: pre-open (4-9h) {pre:.0%}, after close (16-19h) {post:.0%}, "
+          f"midday (10-15h) {mid:.0%}")
+    if mid > max(pre, post):
+        print("WARNING: most filings land midday, which suggests a time-zone problem. Tell Claude.")
 
 
 def main() -> None:
