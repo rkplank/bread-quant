@@ -50,7 +50,14 @@ def load_prices(
             or meta.get(t.upper(), "9999") > start
         )
 
-    to_fetch = [t for t in tickers if refresh or stale(t)]
+    # Tickers Yahoo had nothing for (mostly delisted names) aren't retried for a week.
+    missing = meta.get("_missing", {})
+    def skip(t: str) -> bool:
+        seen = missing.get(t.upper())
+        return (not refresh and seen is not None and not _cache_path(t).exists()
+                and (date.today() - date.fromisoformat(seen)).days < 7)
+
+    to_fetch = [t for t in tickers if (refresh or stale(t)) and not skip(t)]
 
     if to_fetch:
         import yfinance as yf
@@ -80,6 +87,11 @@ def load_prices(
                 continue
             df.to_csv(_cache_path(t))
             meta[t.upper()] = start
+            missing.pop(t.upper(), None)
+        for t in to_fetch:
+            if not _cache_path(t).exists():
+                missing[t.upper()] = date.today().isoformat()
+        meta["_missing"] = missing
         _meta_path().write_text(json.dumps(meta, indent=1))
 
     for t in tickers:

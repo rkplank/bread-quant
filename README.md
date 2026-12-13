@@ -97,6 +97,10 @@ Plug in your own numbers, e.g.
   entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
 - `python vol_radar.py` after the close (add `--test` to re-check it, `--earnings` for next report dates). Uses HAR + earnings when SEC_USER_AGENT is set; `--no-earnings` to skip. Ranks the
   S&P 1500 by expected next-day move (volatility clustering + attention), tested out-of-sample.
+  Also shows expected 5- and 10-day swings (`exp_5d`, `exp_10d`; rank by them with `--horizon 5`)
+  and a "moves in progress" table: day 2-3 after a crash, surge or 3x-volume day.
+  `python vol_radar.py --test --universe pit500` reruns the test on point-in-time S&P 500 membership
+  (survivorship fix; `pit1500` adds today's 400/600 members, which have no free history).
 - `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
   -40% dip buy, +20% week, volume rebound, 3x-volume record breakout...) on the whole S&P 1500 instead
   of the one stock in the video. Notes on his method: `research/ziptrader.md`.
@@ -161,7 +165,7 @@ orb_test.py          intraday ORB backtest (60 days)
 in_play.py           morning stocks-in-play scanner
 vol_radar.py         evening expected-movers list + its out-of-sample test
 bread/orb.py         ORB rules
-bread/universe.py    S&P 1500 universe loader
+bread/universe.py    S&P 1500 universe loader + point-in-time S&P 500 membership
 scout_check.py       live levels, stops and sizing for scout ideas
 zip_rules.py         ZipTrader's chart rules as an event study on the S&P 1500
 research/ziptrader.md  his method as if/then rules, what's testable, where it fits the radar
