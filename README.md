@@ -85,6 +85,14 @@ Plug in your own numbers, e.g.
 200-day SMA, else IEF. Leverage is rebuilt synthetically from QQQ so the test includes the
 2000-2002 crash. Includes a robustness grid and the current signal.
 
+## This week's tools
+
+- `python concentration.py` and `python concentration.py --sens-return 0.40`: SENS risk profile,
+  Kelly sizing, and simulated 5-year outcomes for 90% / 50% / 25% / 10% SENS vs QQQ.
+- `python run_setups.py --universe sp1500 --only episodic`: catalyst gap-up (episodic pivot)
+  backtest on ~1,500 S&P 1500 stocks. First run downloads data for several minutes.
+- `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
+
 ## Robustness check
 
 `python robustness.py` (3-5 minutes) checks whether the edge is real: worst drawdown
@@ -126,6 +134,9 @@ run_rotation.py      ETF rotation backtest + current signal
 run_setups.py        RSI / MA / volume setup comparison
 run_trend_leverage.py trend-filtered 1x/2x/3x Nasdaq
 bread/rotation.py    also simulate_weights() for any weight-based strategy
+concentration.py     SENS concentration math (Kelly, simulations)
+journal.py           trade journal report
+bread/universe.py    S&P 1500 universe loader
 scout_check.py       live levels, stops and sizing for scout ideas
 scout/               weekly scout process, template and watchlists
 bread/rotation.py    rotation rules

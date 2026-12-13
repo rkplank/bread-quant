@@ -55,13 +55,22 @@ def load_prices(
     if to_fetch:
         import yfinance as yf
 
-        raw = yf.download(
-            to_fetch, start=start, end=end, auto_adjust=True,
-            group_by="ticker", progress=False, threads=True,
-        )
+        chunks = [to_fetch[i:i + 100] for i in range(0, len(to_fetch), 100)]
+        if len(chunks) > 1:
+            print(f"[data] downloading {len(to_fetch)} tickers in {len(chunks)} batches (first run only)...")
+        frames = []
+        for ch in chunks:
+            part = yf.download(
+                ch, start=start, end=end, auto_adjust=True,
+                group_by="ticker", progress=False, threads=True,
+            )
+            if not isinstance(part.columns, pd.MultiIndex):
+                part = pd.concat({ch[0]: part}, axis=1)
+            frames.append(part)
+        raw = pd.concat(frames, axis=1)
         for t in to_fetch:
             try:
-                df = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
+                df = raw[t]
             except KeyError:
                 print(f"[data] no data for {t}, skipping")
                 continue

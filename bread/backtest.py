@@ -52,6 +52,15 @@ class Config:
     slow_sma: int = 20
     vol_mult: float = 1.5         # volume must be >= vol_mult x 20-day average (rsi_volume, ma_cross)
     max_hold: int = 0             # exit after this many days no matter what (0 = off)
+    # Episodic pivot / generic options
+    gap_pct: float = 0.08         # episodic_pivot: open gaps up at least this much
+    gap_vol_mult: float = 2.0     # episodic_pivot: day volume >= this x 20-day average
+    entry_mode: str = "open"      # "open" = next open; "stop_high" = buy stop above signal day's high (1 day)
+    stop_mode: str = "atr"        # "atr" = entry - stop_atr x ATR; "signal_low" = signal day's low
+    exit_ma: int = 0              # exit when close < this SMA (0 = off)
+    partial_days: int = 0         # sell partial_frac after this many days (0 = off)
+    partial_frac: float = 0.33
+    breakeven_after_partial: bool = True
 
 
 @dataclass
@@ -64,6 +73,8 @@ class Position:
     atr_at_entry: float
     highest_close: float
     days_held: int = 0
+    risk_per_share: float = 0.0
+    partial_done: bool = False
 
 
 @dataclass
@@ -85,6 +96,8 @@ def _prepare(prices: dict[str, pd.DataFrame], cfg: Config) -> dict[str, pd.DataF
         d["hi"] = ind.prior_high(c, cfg.breakout_days)
         d["prev_atr"] = d["atr"].shift(1)
         d["prev_close"] = c.shift(1)
+        d["prev_high"] = d["High"].shift(1)
+        d["prev_low"] = d["Low"].shift(1)
         d["dvol"] = (c * d["Volume"]).rolling(20, min_periods=20).mean()
         liquid = (c >= cfg.min_price) & (d["dvol"] >= cfg.min_dollar_vol)
         trend_ok = c > ind.sma(c, cfg.trend_sma) if cfg.trend_sma else pd.Series(True, index=c.index)
@@ -107,6 +120,14 @@ def _prepare(prices: dict[str, pd.DataFrame], cfg: Config) -> dict[str, pd.DataF
             entry = trend_ok & (r > cfg.rsi_entry) & (r.shift(1) <= cfg.rsi_entry) & vol_ok
             exit_sig = r > cfg.rsi_exit
             d["rank"] = d["Volume"] / d["Volume"].rolling(20, min_periods=20).mean()
+        elif cfg.setup == "episodic_pivot":
+            # Big gap up on a catalyst-sized volume surge that holds into the close.
+            gap = d["Open"] / c.shift(1) - 1
+            avg_vol = d["Volume"].rolling(20, min_periods=20).mean().shift(1)
+            rng = (d["High"] - d["Low"]).replace(0, np.nan)
+            entry = (trend_ok & (gap >= cfg.gap_pct) & (d["Volume"] >= cfg.gap_vol_mult * avg_vol)
+                     & ((c - d["Low"]) / rng >= 0.5))
+            d["rank"] = gap * (d["Volume"] / avg_vol)
         elif cfg.setup == "ma_cross":
             # Fast SMA crosses above slow SMA on above-average volume; exit on the cross back down.
             f, sl = ind.sma(c, cfg.fast_sma), ind.sma(c, cfg.slow_sma)
@@ -115,6 +136,8 @@ def _prepare(prices: dict[str, pd.DataFrame], cfg: Config) -> dict[str, pd.DataF
             d["rank"] = d["mom"]
         else:
             raise ValueError(f"unknown setup {cfg.setup}")
+        if cfg.exit_ma:
+            exit_sig = exit_sig | (c < ind.sma(c, cfg.exit_ma))
         d["signal"] = entry & liquid
         d["exit_sig"] = exit_sig
         out[t] = d
@@ -131,25 +154,29 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
 
     tradables = [t for t in data if t != cfg.market]
     dates = mkt.index
+    sig_panel = pd.DataFrame({t: data[t]["signal"] for t in tradables}).reindex(dates).fillna(False).astype(bool)
+    rank_panel = pd.DataFrame({t: data[t]["rank"] for t in tradables}).reindex(dates)
     slip = cfg.slippage_bps / 10_000
 
     cash = cfg.start_equity
     positions: dict[str, Position] = {}
     pending_entries: list[str] = []
     pending_exits: dict[str, str] = {}   # ticker -> reason, executed at next open
+    pending_partials: set[str] = set()
     trades, equity_curve = [], []
 
-    def close_trade(p: Position, date, price, reason):
+    def close_trade(p: Position, date, price, reason, shares: int | None = None):
         nonlocal cash
+        n = p.shares if shares is None else shares
         fill = price * (1 - slip)
-        cash += p.shares * fill
-        risk_per_share = cfg.stop_atr * p.atr_at_entry
+        cash += n * fill
+        rps = p.risk_per_share or cfg.stop_atr * p.atr_at_entry
         trades.append({
             "ticker": p.ticker, "entry_date": p.entry_date, "exit_date": date,
-            "entry": p.entry_price, "exit": fill, "shares": p.shares,
-            "pnl": p.shares * (fill - p.entry_price),
+            "entry": p.entry_price, "exit": fill, "shares": n,
+            "pnl": n * (fill - p.entry_price),
             "ret": fill / p.entry_price - 1,
-            "r_multiple": (fill - p.entry_price) / risk_per_share if risk_per_share > 0 else np.nan,
+            "r_multiple": (fill - p.entry_price) / rps if rps > 0 else np.nan,
             "days": p.days_held, "reason": reason,
         })
 
@@ -159,6 +186,17 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
             if t in positions and date in data[t].index:
                 close_trade(positions.pop(t), date, data[t].at[date, "Open"], reason)
         pending_exits.clear()
+        for t in pending_partials:
+            p = positions.get(t)
+            if p and date in data[t].index:
+                n = int(p.shares * cfg.partial_frac)
+                if 0 < n < p.shares:
+                    close_trade(p, date, data[t].at[date, "Open"], "partial", shares=n)
+                    p.shares -= n
+                    if cfg.breakeven_after_partial:
+                        p.stop = max(p.stop, p.entry_price)
+                p.partial_done = True
+        pending_partials.clear()
 
         for t, p in list(positions.items()):
             if date not in data[t].index:
@@ -179,16 +217,26 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
             a = row["prev_atr"]
             if not np.isfinite(a) or a <= 0:
                 continue
-            entry = row["Open"] * (1 + slip)
-            stop = entry - cfg.stop_atr * a
-            if stop <= 0:
+            if cfg.entry_mode == "stop_high":
+                trigger = row["prev_high"]
+                if not np.isfinite(trigger) or row["High"] < trigger:
+                    continue                       # buy stop never triggered; order expires
+                entry = max(row["Open"], trigger) * (1 + slip)
+            else:
+                entry = row["Open"] * (1 + slip)
+            stop = row["prev_low"] if cfg.stop_mode == "signal_low" else entry - cfg.stop_atr * a
+            if not np.isfinite(stop) or stop <= 0 or stop >= entry:
                 continue
             shares = int((equity_open * cfg.risk_per_trade) / (entry - stop))
             shares = min(shares, int(equity_open * cfg.max_position_pct / entry), int(cash / entry))
             if shares <= 0:
                 continue
             cash -= shares * entry
-            positions[t] = Position(t, date, entry, shares, stop, a, row["prev_close"])
+            positions[t] = Position(t, date, entry, shares, stop, a, row["prev_close"],
+                                    risk_per_share=entry - stop)
+            # Conservative: if the entry day's low reaches the stop, assume it was hit after the fill.
+            if row["Low"] <= stop:
+                close_trade(positions.pop(t), date, stop, "stop_entry_day")
         pending_entries = []
 
         # 2) Close: update trailing stops, time stops, mark to market, find new signals.
@@ -200,6 +248,8 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
             p.highest_close = max(p.highest_close, row["Close"])
             if cfg.trail_atr > 0 and np.isfinite(row["atr"]):
                 p.stop = max(p.stop, p.highest_close - cfg.trail_atr * row["atr"])
+            if cfg.partial_days and not p.partial_done and p.days_held >= cfg.partial_days:
+                pending_partials.add(t)
             if bool(row["exit_sig"]):
                 pending_exits[t] = "exit_signal"
             elif cfg.max_hold and p.days_held >= cfg.max_hold:
@@ -213,9 +263,10 @@ def run_backtest(prices: dict[str, pd.DataFrame], cfg: Config | None = None) -> 
         equity_curve.append((date, equity))
 
         if bool(regime_ok.get(date, False)):
+            sig_row = sig_panel.loc[date]
+            hits = sig_row.index[sig_row.to_numpy()]
             cands = [
-                (data[t].at[date, "rank"], t) for t in tradables
-                if t not in positions and date in data[t].index and bool(data[t].at[date, "signal"])
+                (rank_panel.at[date, t], t) for t in hits if t not in positions
             ]
             cands = [(-np.inf if pd.isna(k) else k, t) for k, t in cands]
             cands.sort(reverse=True)

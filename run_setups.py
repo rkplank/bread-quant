@@ -9,6 +9,7 @@ Usage:
     python run_setups.py --setup rsi_pullback --rsi-len 14 --rsi-entry 30 --rsi-exit 70
     python run_setups.py --setup ma_cross --fast 9 --slow 20 --vol-mult 2
     python run_setups.py --setup rsi_volume --rsi-len 14 --rsi-entry 30 --universe stocks
+    python run_setups.py --universe sp1500 --only episodic   # catalyst gap-ups on ~1,500 stocks
 
 Signals are computed at the close and executed at the next open, which is exactly the
 "plan Sunday / trade in the morning" routine.
@@ -23,6 +24,7 @@ import pandas as pd
 
 from bread.backtest import Config, metrics, run_backtest
 from bread.data import load_prices
+from bread.universe import sp1500
 from run_backtest import DEFAULT_UNIVERSE
 
 ETFS = ["QQQ", "IWM", "DIA", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB",
@@ -39,6 +41,18 @@ PRESETS = {
     "rsi14 pullback <30, exit >70": dict(setup="rsi_pullback", rsi_len=14, rsi_entry=30, rsi_exit=70, exit_sma=0, **MR),
     "rsi14 cross up 30 + 1.5x volume": dict(setup="rsi_volume", rsi_len=14, rsi_entry=30, rsi_exit=70, **MR),
     "9/20 SMA cross + 1.5x volume": dict(setup="ma_cross", fast_sma=9, slow_sma=20, vol_mult=1.5, **TREND),
+    # Episodic pivot: gap >= 8% on >= 2x volume, closes in the top half of its range.
+    # Buy stop above the gap day's high the next day, stop under the gap day's low,
+    # sell a third after 4 days (stop to breakeven), exit the rest on a close below the 10/20-day SMA.
+    "episodic pivot, trail 10d SMA": dict(setup="episodic_pivot", entry_mode="stop_high", stop_mode="signal_low",
+                                          trend_sma=0, trail_atr=0.0, time_stop_days=10_000, exit_ma=10,
+                                          partial_days=4, partial_frac=0.33),
+    "episodic pivot, trail 20d SMA": dict(setup="episodic_pivot", entry_mode="stop_high", stop_mode="signal_low",
+                                          trend_sma=0, trail_atr=0.0, time_stop_days=10_000, exit_ma=20,
+                                          partial_days=4, partial_frac=0.33),
+    "episodic pivot, above 200d only": dict(setup="episodic_pivot", entry_mode="stop_high", stop_mode="signal_low",
+                                            trend_sma=200, trail_atr=0.0, time_stop_days=10_000, exit_ma=10,
+                                            partial_days=4, partial_frac=0.33),
 }
 
 
@@ -78,8 +92,10 @@ def spy_row(spy: pd.Series) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--universe", choices=["etfs", "stocks", "both"], default="both")
-    ap.add_argument("--setup", choices=["breakout", "rsi_pullback", "rsi_volume", "ma_cross"])
+    ap.add_argument("--universe", choices=["etfs", "stocks", "sp1500", "both"], default="both",
+                    help="sp1500 = S&P 500+400+600 (~1,500 stocks; first download takes several minutes)")
+    ap.add_argument("--only", default=None, help="run only presets whose name contains this text, e.g. 'episodic'")
+    ap.add_argument("--setup", choices=["breakout", "rsi_pullback", "rsi_volume", "ma_cross", "episodic_pivot"])
     ap.add_argument("--rsi-len", type=int, default=14)
     ap.add_argument("--rsi-entry", type=float, default=30)
     ap.add_argument("--rsi-exit", type=float, default=70)
@@ -98,20 +114,23 @@ def main() -> None:
         custom = dict(setup=a.setup, rsi_len=a.rsi_len, rsi_entry=a.rsi_entry, rsi_exit=a.rsi_exit,
                       exit_sma=a.exit_sma, fast_sma=a.fast, slow_sma=a.slow, vol_mult=a.vol_mult,
                       trend_sma=a.trend_sma)
-        custom |= TREND if a.setup in ("breakout", "ma_cross") else (MR | {"max_hold": a.max_hold})
+        if a.setup == "episodic_pivot":
+            custom |= PRESETS["episodic pivot, trail 10d SMA"] | {"trend_sma": a.trend_sma}
+        else:
+            custom |= TREND if a.setup in ("breakout", "ma_cross") else (MR | {"max_hold": a.max_hold})
         presets = {f"custom {a.setup}": custom}
     else:
-        presets = PRESETS
+        presets = {k: v for k, v in PRESETS.items() if not a.only or a.only.lower() in k.lower()}
 
     universes = ["etfs", "stocks"] if a.universe == "both" else [a.universe]
     for u in universes:
-        tickers = ETFS if u == "etfs" else DEFAULT_UNIVERSE
+        tickers = {"etfs": ETFS, "stocks": DEFAULT_UNIVERSE}.get(u) or sp1500()
         prices = load_prices(sorted(set(tickers) | {"SPY"}), start="2006-01-01" if u == "etfs" else "2012-01-01")
         rows = {"SPY buy & hold": spy_row(prices["SPY"]["Close"].loc["2007-01-01" if u == "etfs" else "2012-01-01":])}
         for name, kw in presets.items():
             row, tr = summarize(prices, replace(base, **kw))
             rows[name] = row
-            if u == "stocks" and len(tr):
+            if u in ("stocks", "sp1500") and len(tr):
                 top = tr.groupby("ticker").pnl.sum().nlargest(5).index
                 r2, _ = summarize({t: d for t, d in prices.items() if t not in top}, replace(base, **kw))
                 rows[f"  ...minus top 5 ({', '.join(top)})"] = r2
