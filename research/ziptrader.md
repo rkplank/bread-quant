@@ -59,6 +59,22 @@ Testable = can we test it with what we have (daily yfinance bars, `vol_radar.py`
 | 18 | Lockups: well-known unlock dates get front-run (SPCX rallied 35% after the Aug 6 unlock) | Dec 3, Nov 29 | n = 1 here; testable only with an IPO/lockup calendar we don't have | Watch-list item only |
 | 19 | No margin, no 3x funds, never 100% cash | Nov 29 | Already our guardrail | Agrees with FINDINGS (3x + filter still -93% DD) |
 
+## Added from the Nov 11-25 videos (6 more summaries)
+
+Same playbook: AI names down 30-80% with growing sales, bought for the long term, no exits. New pieces:
+
+| Rule | Testable? | `zip_rules.py` signal |
+|---|---|---|
+| "Breathing or breaking": in a downtrend, buy only on a daily **close** back above the last bounce high / a named level (APLD 17.91, MRVL 133.55, VRT 176.73, MU 656.39, NVDA 145.98, SOFI 17.74, RDDT 101.89) | **Yes**, generalized | `swing_reclaim`, `swing_reclaim_up200` |
+| Don't buy the capitulation bar (big down day on >=1.75x volume), wait for a reclaim | **Yes** (negative edge = he's right) | `capitulation_bar` |
+| VIX first closes >35 -> buy the Nasdaq | **Yes**, few events | `vix_35` |
+| 5+ straight down weeks / >=23% under the 200-day / RSI(14) <= 15 -> buy for a year | **Yes** | `down_weeks_5`, `below_200_23`, `rsi_15` |
+| Don't buy hyped mega-IPOs (Anthropic) on day 1; wait for lockup dates and a close under the day-1 close | Only with an IPO calendar | Not built |
+| Forward P/E below the S&P's, P/(guided EPS x 4) < 3 | Needs EPS guidance | Not with free data |
+
+Hype note: two of these videos carried paid promotions (Webull, and OBAI at $34,000 via a media firm). Treat any
+ticker inside a sponsor segment as an ad, not a pick.
+
 ## Where he fits the volatility radar
 
 The radar finds the names likely to move; the user picks direction and timing. Charlie's material gives that

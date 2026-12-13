@@ -17,6 +17,13 @@ Signals (all decided at the close, entry at the next day's open, like score_pick
   ath_breakout_3x new record close on >=3x 50-day volume after a >=15% drawdown in the prior 60 days (PANW Dec 3)
   reversal_day    gaps down >=3%, trades >=5% under prior close, closes in the top 30% of the day's range
                   on >=1.4x 20-day volume                                   (SPCX Nov 25)
+  down_weeks_5    5 straight down weeks (NVDA, Nov 17)
+  below_200_23    first close >=23% under the 200-day (NVDA, Nov 17)
+  rsi_15          RSI(14) at or below 15 (NVDA, Nov 23)
+  swing_reclaim   "breathing or breaking": >=30% off the record, below the 50-day, first close above the
+                  prior 10-day high (his key-level reclaims, Nov 11-25). _up200 also needs a rising 200-day
+  capitulation_bar  -5% day on >=1.75x volume while >=30% off the record (he says wait; negative = he's right)
+  vix_35          VIX first closes >=35 after 3 months below it -> buy QQQ (Nov 23)
   ndx_down_15     QQQ first closes >=15% below its record                   (Nasdaq 100 dip-buy, Dec 13 video)
                   (edge here = QQQ's raw return after the signal minus QQQ's return after any day)
 
@@ -53,8 +60,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from bread.indicators import rsi
+
 HORIZONS = [10, 20, 60, 252]
-INDEX_ONLY = {"ndx_down_15": "QQQ"}
+# index signals: name -> (column the signal is computed on, column that is traded)
+INDEX_ONLY = {"ndx_down_15": ("QQQ", "QQQ"), "vix_35": ("^VIX", "QQQ")}
 
 
 def panels(prices: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
@@ -66,6 +76,21 @@ def first(cond: pd.DataFrame) -> pd.DataFrame:
     """True only on the day a condition turns on."""
     prev = cond.shift(1, fill_value=False).astype(bool)
     return cond & ~prev
+
+
+def weekly_streak(c: pd.DataFrame, n: int) -> pd.DataFrame:
+    """True on the last trading day of the week that completes n straight down weeks (first time only)."""
+    week = c.index.to_period("W-FRI")
+    last_day = pd.Series(c.index, index=c.index).groupby(week).max()
+    wk = c.groupby(week).last()
+    down = (wk.pct_change() < 0).astype(int)
+    cs = down.cumsum()
+    streak = cs - cs.where(down == 0).ffill().fillna(0)
+    hit = (streak == n)
+    hit.index = last_day.loc[hit.index].to_numpy()
+    out = pd.DataFrame(False, index=c.index, columns=c.columns)
+    out.loc[hit.index] = hit.to_numpy()
+    return out
 
 
 def signals(p: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
@@ -93,6 +118,18 @@ def signals(p: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                            & (dd.rolling(60).min().shift(1) <= 0.85),
         "reversal_day": (o / pc - 1 <= -0.03) & (l <= 0.95 * pc) & ((c - l) / rng >= 0.70) & (v >= 1.4 * v20),
         "ndx_down_15": first(dd <= 0.85),
+        # --- added from the Nov 11-25 videos ---
+        "down_weeks_5": weekly_streak(c, 5),
+        "below_200_23": first(c <= 0.77 * sma200),
+        "rsi_15": first(c.apply(rsi) <= 15),
+        # "Breathing or breaking": in a stock >=30% off its record and below its 50-day, the first close
+        # above the highest close of the prior 10 days (breaks the staircase of lower highs).
+        "swing_reclaim": (c > c.rolling(10).max().shift(1)) & (dd.shift(1) <= 0.70) & (pc < sma50.shift(1)),
+        "swing_reclaim_up200": (c > c.rolling(10).max().shift(1)) & (dd.shift(1) <= 0.70) & (pc < sma50.shift(1))
+                               & (sma200 > sma200.shift(20)),
+        # Capitulation bar: he says DON'T buy it, wait for a reclaim. Negative edge here would back him.
+        "capitulation_bar": (c / pc - 1 <= -0.05) & (v >= 1.75 * v50) & (dd <= 0.70),
+        "vix_35": first(c >= 35) & (c.rolling(63).max().shift(1) < 35),
     }
     return {k: x.fillna(False).astype(bool) for k, x in s.items()}
 
@@ -138,11 +175,11 @@ def study(p: dict[str, pd.DataFrame], sigs: dict[str, pd.DataFrame], eligible: p
     for name, sig in sigs.items():
         index_sig = name in INDEX_ONLY
         if index_sig:
-            t = INDEX_ONLY[name]
-            if t not in sig.columns:
+            src, t = INDEX_ONLY[name]
+            if src not in sig.columns or t not in sig.columns:
                 continue
             ev_mask = pd.DataFrame(False, index=sig.index, columns=sig.columns)
-            ev_mask[t] = sig[t]
+            ev_mask[t] = sig[src]
             base_mask = pd.DataFrame(False, index=sig.index, columns=sig.columns)
             base_mask[t] = p["Close"][t].notna()
         else:
@@ -195,12 +232,12 @@ def main() -> None:
     ap.add_argument("--tickers", nargs="*", help="override the S&P 1500 universe")
     a = ap.parse_args()
 
-    tickers = sorted(set((a.tickers or sp1500()) + ["SPY", "QQQ"]))
+    tickers = sorted(set((a.tickers or sp1500()) + ["SPY", "QQQ", "^VIX"]))
     prices = load_prices(tickers, start=a.start)
     p = panels(prices)
     c, v = p["Close"], p["Volume"]
     eligible = ((c * v).rolling(20).mean() >= a.min_dollar_vol) & (c >= a.min_price)
-    eligible[["SPY", "QQQ"]] = False                      # stock signals only on stocks
+    eligible[[t for t in ("SPY", "QQQ", "^VIX") if t in eligible.columns]] = False                      # stock signals only on stocks
     vol60 = c.pct_change().rolling(60).std().where(eligible)
     vdec = np.floor(vol60.rank(axis=1, pct=True).clip(upper=0.9999) * 10)
     res = study(p, signals(p), eligible, "SPY", pd.Timestamp(a.split), a.cooldown, vdec)
