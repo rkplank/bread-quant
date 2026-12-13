@@ -101,6 +101,11 @@ Plug in your own numbers, e.g.
   and a "moves in progress" table: day 2-3 after a crash, surge or 3x-volume day.
   `python vol_radar.py --test --universe pit500` reruns the test on point-in-time S&P 500 membership
   (survivorship fix; `pit1500` adds today's 400/600 members, which have no free history).
+- `python vol_radar.py --log-iv 100`: same list, plus options-implied vol (ATM IV, weekly straddle as
+  % of price) for the top 100 names appended to `tracker/iv_log.csv`. Run it nightly; after 4-6 weeks
+  we can test whether IV adds to the radar. Commit the CSV now and then so it isn't lost.
+- `python radar_ml.py` (`pip install lightgbm` first): LightGBM challenger to the radar's HAR model,
+  same out-of-sample rules, plus Deflated Sharpe and PBO. `--universe pit500` for the survivorship-free run.
 - `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
   -40% dip buy, +20% week, volume rebound, 3x-volume record breakout...) on the whole S&P 1500 instead
   of the one stock in the video. Notes on his method: `research/ziptrader.md`.
@@ -164,6 +169,8 @@ journal.py           trade journal report
 orb_test.py          intraday ORB backtest (60 days)
 in_play.py           morning stocks-in-play scanner
 vol_radar.py         evening expected-movers list + its out-of-sample test
+radar_ml.py          LightGBM challenger to the radar's HAR model
+bread/iv.py          nightly implied-vol log (tracker/iv_log.csv)
 bread/orb.py         ORB rules
 bread/universe.py    S&P 1500 universe loader + point-in-time S&P 500 membership
 scout_check.py       live levels, stops and sizing for scout ideas

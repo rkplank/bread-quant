@@ -3,3 +3,4 @@ numpy>=1.26
 yfinance>=0.2.50
 matplotlib>=3.8
 pytest>=8
+lightgbm>=4.3      # radar_ml.py only
