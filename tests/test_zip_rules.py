@@ -57,3 +57,23 @@ def test_study_edge_zero_when_signal_is_random_day_on_flat_market():
     always = {"all": elig.copy()}
     res = study(p, always, elig, "SPY", pd.Timestamp("2016-01-01"), cool=1)
     assert np.allclose(res["edge_10"].to_numpy(), 0, atol=1e-12)
+
+
+def test_weekly_streak_marks_fifth_down_week():
+    from zip_rules import weekly_streak
+    idx = pd.bdate_range("2020-01-01", periods=60)
+    c = pd.DataFrame({"x": np.r_[np.full(5, 100.0), np.linspace(100, 60, 30), np.full(25, 60.0)]}, index=idx)
+    w = weekly_streak(c, 5)
+    assert w["x"].sum() == 1 and w.index[w["x"]][0] == pd.Timestamp("2020-02-07")
+
+
+def test_vix_signal_trades_qqq():
+    n = 400
+    vix = np.full(n, 15.0)
+    vix[300] = 40.0
+    p = panel(SPY=frame(np.linspace(100, 120, n)), QQQ=frame(np.linspace(100, 130, n)), **{"^VIX": frame(vix)})
+    s = signals(p)
+    assert s["vix_35"]["^VIX"].sum() == 1
+    elig = pd.DataFrame(False, index=p["Close"].index, columns=p["Close"].columns)
+    res = study(p, {"vix_35": s["vix_35"]}, elig, "SPY", pd.Timestamp("2015-06-01"), cool=1)
+    assert res["n"].sum() == 1
