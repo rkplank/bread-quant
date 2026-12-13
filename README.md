@@ -95,6 +95,8 @@ Plug in your own numbers, e.g.
   (S&P 1500), with and without costs. First run downloads intraday data (~5-10 min).
 - `python in_play.py --account 15000 --risk 0.01`: run after 9:36 AM ET. Today's stocks in play with
   entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
+- `python vol_radar.py --test` then `python vol_radar.py --earnings` after the close: ranks the
+  S&P 1500 by expected next-day move (volatility clustering + attention), tested out-of-sample.
 - `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
 
 ## Robustness check
@@ -142,6 +144,7 @@ concentration.py     SENS concentration math (Kelly, simulations)
 journal.py           trade journal report
 orb_test.py          intraday ORB backtest (60 days)
 in_play.py           morning stocks-in-play scanner
+vol_radar.py         evening expected-movers list + its out-of-sample test
 bread/orb.py         ORB rules
 bread/universe.py    S&P 1500 universe loader
 scout_check.py       live levels, stops and sizing for scout ideas
