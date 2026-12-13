@@ -72,12 +72,13 @@ def fit_har(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, end: pd.Timestam
             seed: int = 0, earn: pd.DataFrame | None = None) -> np.ndarray:
     """OLS of log(next-day range) on log features (+ an earnings-tonight dummy), data before `end` only."""
     cut = end - pd.Timedelta(days=1)
-    cols = [np.log(p[k].where(eligible).loc[:cut].stack()) for k in HAR_FEATURES]
+    # Zero ranges (High == Low) are dropped, not logged, so no -inf enters the regression.
+    cols = [np.log(p[k].where(eligible & (p[k] > 0)).loc[:cut].stack()) for k in HAR_FEATURES]
     keys = list(HAR_FEATURES)
     if earn is not None:
         cols.append(earn.reindex_like(p["close"]).fillna(False).astype(float).where(eligible).loc[:cut].stack())
         keys.append("earn")
-    y = np.log(p["next_range_pct"].where(eligible).loc[:cut].stack())
+    y = np.log(p["next_range_pct"].where(eligible & (p["next_range_pct"] > 0)).loc[:cut].stack())
     df = pd.concat(cols + [y], axis=1, keys=keys + ["y"]).replace([np.inf, -np.inf], np.nan).dropna()
     if len(df) > n:
         df = df.sample(n, random_state=seed)
