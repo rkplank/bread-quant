@@ -10,8 +10,11 @@ next-day range using only information known at today's close:
   vol_regime   5-day vs 60-day volatility         (is volatility rising?)
   abs_move     |today's close-to-close move| / ATR
 
-Score = equal-weight average of the cross-sectional ranks (no fitted weights, so nothing to
-overfit). The test compares it with simply sorting by ATR%.
+Two scores are tested against simply sorting by ATR%:
+  - equal-weight average of the feature ranks (no fitting), and
+  - a HAR model (the standard volatility forecast: recent 1/5/22-day ranges plus volume),
+    fitted by OLS on 2012-2019 only and judged on 2020+.
+The live list uses the HAR model.
 
 Usage:
     python vol_radar.py --test          # does the ranking actually predict big movers?
@@ -47,6 +50,10 @@ def panels(prices: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         "vol_regime": ret.rolling(5).std() / ret.rolling(60).std(),
         "abs_move": ret.abs() * c / atr,
         "dollar_vol": (c * v).rolling(20).mean(),
+        # HAR-style inputs: average true range (% of price) over 1, 5 and 22 days.
+        "r1": tr / c,
+        "r5": (tr / c).rolling(5).mean(),
+        "r22": (tr / c).rolling(22).mean(),
     }
     # Target: tomorrow's true range as % of today's close (what a trader feels).
     out["next_range_pct"] = tr.shift(-1) / c
@@ -56,6 +63,29 @@ def panels(prices: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
 def score(p: dict[str, pd.DataFrame], eligible: pd.DataFrame) -> pd.DataFrame:
     ranks = [p[k].where(eligible).rank(axis=1, pct=True) for k in FEATURES]
     return sum(ranks) / len(ranks)
+
+
+HAR_FEATURES = ["r1", "r5", "r22", "rvol", "vol_regime"]
+
+
+def fit_har(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, end: pd.Timestamp, n: int = 400_000,
+            seed: int = 0) -> np.ndarray:
+    """OLS of log(next-day range) on log features, fitted only on data before `end`."""
+    cols = [np.log(p[k].where(eligible).loc[:end - pd.Timedelta(days=1)].stack()) for k in HAR_FEATURES]
+    y = np.log(p["next_range_pct"].where(eligible).loc[:end - pd.Timedelta(days=1)].stack())
+    df = pd.concat(cols + [y], axis=1, keys=HAR_FEATURES + ["y"]).replace([np.inf, -np.inf], np.nan).dropna()
+    if len(df) > n:
+        df = df.sample(n, random_state=seed)
+    X = np.column_stack([np.ones(len(df)), df[HAR_FEATURES].to_numpy()])
+    beta, *_ = np.linalg.lstsq(X, df["y"].to_numpy(), rcond=None)
+    return beta
+
+
+def har_score(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, beta: np.ndarray) -> pd.DataFrame:
+    out = beta[0]
+    for b, k in zip(beta[1:], HAR_FEATURES):
+        out = out + b * np.log(p[k].where(eligible).clip(lower=1e-6))
+    return out
 
 
 def evaluate(sc: pd.DataFrame, target: pd.DataFrame, top: int, mask_dates) -> dict:
@@ -93,11 +123,15 @@ def main() -> None:
     p = panels(prices)
     eligible = (p["dollar_vol"] >= a.min_dollar_vol) & (p["close"] >= a.min_price)
     sc = score(p, eligible)
+    beta = fit_har(p, eligible, SPLIT)                      # fitted on 2012-2019 only
+    har = har_score(p, eligible, beta)
 
     if a.test:
+        print("HAR model weights (fitted on 2012-2019): " + ", ".join(
+            f"{k} {b:+.2f}" for k, b in zip(["const"] + HAR_FEATURES, beta)))
         y = p["next_range_pct"].where(eligible)
         rows = {}
-        for name, s in [("radar score", sc), ("ATR% alone", p["atr_pct"].where(eligible))]:
+        for name, s in [("HAR model", har), ("equal-weight ranks", sc), ("ATR% alone", p["atr_pct"].where(eligible))]:
             for tag, dates in [("IS 2012-19", sc.index[(sc.index < SPLIT)][300:]), ("OOS 2020+", sc.index[sc.index >= SPLIT][:-1])]:
                 rows[f"{name} | {tag}"] = evaluate(s, y, a.top, dates)
         df = pd.DataFrame(rows).T
@@ -110,10 +144,12 @@ def main() -> None:
               "The radar must beat 'ATR% alone' to be worth more than a simple volatility sort.")
         return
 
-    last = sc.index[-1]
-    s = sc.loc[last].dropna().nlargest(a.top)
+    # Live list uses the HAR model refitted on all history.
+    har = har_score(p, eligible, fit_har(p, eligible, har.index[-1] + pd.Timedelta(days=1)))
+    last = har.index[-1]
+    s = np.exp(har.loc[last].dropna()).nlargest(a.top)
     out = pd.DataFrame({
-        "score": s.round(2),
+        "expected_range": (s * 100).round(1).astype(str) + "%",
         "price": p["close"].loc[last, s.index].round(2),
         "ATR%": (p["atr_pct"].loc[last, s.index] * 100).round(1),
         "today_range/ATR": p["range_exp"].loc[last, s.index].round(1),
