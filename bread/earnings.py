@@ -220,3 +220,17 @@ def reports_tonight(upcoming: pd.DataFrame, today: pd.Timestamp, next_session: p
     amc_today = (d == today.normalize()) & (upcoming["when"] != "BMO")
     bmo_next = (d == next_session.normalize()) & (upcoming["when"] != "AMC")
     return amc_today | bmo_next
+
+
+def reports_within(upcoming: pd.DataFrame, today: pd.Timestamp, sessions) -> pd.Series:
+    """From upcoming_earnings(): True if the market reacts to the report in one of `sessions`
+    (the next h trading days after today). With sessions = [next session] this is reports_tonight()."""
+    sessions = pd.DatetimeIndex(sessions).normalize()
+    d = pd.to_datetime(upcoming["next_earnings"], errors="coerce")
+    when = upcoming["when"]
+    today = pd.Timestamp(today).normalize()
+    first, lastd = sessions[0], sessions[-1]
+    amc_today = (d == today) & (when != "BMO")
+    inside = (d >= first) & (d <= lastd)
+    after_last = (d == lastd) & (when == "AMC")          # reacts the session after the window
+    return amc_today | (inside & ~after_last)
