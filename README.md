@@ -91,6 +91,10 @@ Plug in your own numbers, e.g.
   Kelly sizing, and simulated 5-year outcomes for 90% / 50% / 25% / 10% SENS vs QQQ.
 - `python run_setups.py --universe sp1500 --only episodic`: catalyst gap-up (episodic pivot)
   backtest on ~1,500 S&P 1500 stocks. First run downloads data for several minutes.
+- `python orb_test.py`: stocks-in-play opening-range breakout on the last ~60 days of 5-minute bars
+  (S&P 1500), with and without costs. First run downloads intraday data (~5-10 min).
+- `python in_play.py --account 15000 --risk 0.01`: run after 9:36 AM ET. Today's stocks in play with
+  entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
 - `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
 
 ## Robustness check
@@ -136,6 +140,9 @@ run_trend_leverage.py trend-filtered 1x/2x/3x Nasdaq
 bread/rotation.py    also simulate_weights() for any weight-based strategy
 concentration.py     SENS concentration math (Kelly, simulations)
 journal.py           trade journal report
+orb_test.py          intraday ORB backtest (60 days)
+in_play.py           morning stocks-in-play scanner
+bread/orb.py         ORB rules
 bread/universe.py    S&P 1500 universe loader
 scout_check.py       live levels, stops and sizing for scout ideas
 scout/               weekly scout process, template and watchlists
