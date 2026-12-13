@@ -24,6 +24,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 
 import numpy as np
 import pandas as pd
@@ -127,8 +128,15 @@ def main() -> None:
     ap.add_argument("--min-price", type=float, default=5.0)
     ap.add_argument("--earnings", action="store_true", help="look up next earnings dates (slower)")
     ap.add_argument("--with-earnings", action="store_true",
-                    help="add 'reports tonight' as a model feature (SEC EDGAR history; needs SEC_USER_AGENT)")
+                    help="(default when SEC_USER_AGENT is set) add 'reports tonight' as a model feature")
+    ap.add_argument("--no-earnings", action="store_true", help="skip the earnings feature (faster, weaker)")
     a = ap.parse_args()
+    if a.no_earnings:
+        a.with_earnings = False
+    elif os.environ.get("SEC_USER_AGENT"):
+        a.with_earnings = True       # HAR + earnings won out of sample (lift 2.62x vs 2.35x), so it's the default
+    elif not a.with_earnings:
+        print("[radar] SEC_USER_AGENT not set: running without the earnings feature (weaker). See README.")
 
     prices = load_prices(sp1500(), start="2012-01-01")
     p = panels(prices)

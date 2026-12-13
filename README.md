@@ -95,7 +95,7 @@ Plug in your own numbers, e.g.
   (S&P 1500), with and without costs. First run downloads intraday data (~5-10 min).
 - `python in_play.py --account 15000 --risk 0.01`: run after 9:36 AM ET. Today's stocks in play with
   entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
-- `python vol_radar.py --test` then `python vol_radar.py --earnings` after the close: ranks the
+- `python vol_radar.py` after the close (add `--test` to re-check it, `--earnings` for next report dates). Uses HAR + earnings when SEC_USER_AGENT is set; `--no-earnings` to skip. Ranks the
   S&P 1500 by expected next-day move (volatility clustering + attention), tested out-of-sample.
 - `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
   -40% dip buy, +20% week, volume rebound, 3x-volume record breakout...) on the whole S&P 1500 instead
