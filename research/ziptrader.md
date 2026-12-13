@@ -27,6 +27,12 @@ cyber, SpaceX, robotics, and the "100 year opportunity" macro video). His picks 
   2027, so it can't be repeated), Musk timelines, and permit filings treated as orders. He does flag most of
   these himself.
 
+## Result (Dec 13 run, S&P 1500, 2012-2026)
+
+None of his chart rules gives a 10-day edge (all within ±1% of a random day). Once each signal is compared
+with stocks of similar volatility, most of the 1-year edge disappears. Only "+20% week" (momentum) stays
+clearly positive in both periods. Details are in FINDINGS.md.
+
 ## His playbook as if/then rules
 
 Testable = can we test it with what we have (daily yfinance bars, `vol_radar.py`, `bread/earnings.py`).
