@@ -72,6 +72,9 @@ Same playbook: AI names down 30-80% with growing sales, bought for the long term
 | Don't buy hyped mega-IPOs (Anthropic) on day 1; wait for lockup dates and a close under the day-1 close | Only with an IPO calendar | Not built |
 | Forward P/E below the S&P's, P/(guided EPS x 4) < 3 | Needs EPS guidance | Not with free data |
 
+Result (Dec 13 run): the swing reclaim has no 10-day edge, the capitulation-bar warning isn't supported, and
+only VIX >= 35 → QQQ held up (9 events). See FINDINGS.md.
+
 Hype note: two of these videos carried paid promotions (Webull, and OBAI at $34,000 via a media firm). Treat any
 ticker inside a sponsor segment as an ad, not a pick.
 
