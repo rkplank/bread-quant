@@ -102,6 +102,18 @@ Plug in your own numbers, e.g.
   of the one stock in the video. Notes on his method: `research/ziptrader.md`.
 - `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
 
+## Earnings dates and overfitting checks
+
+`bread/earnings.py` pulls every company's earnings-release dates from SEC EDGAR (8-K Item 2.02,
+free, ~2004+) and turns them into a "reports between tonight's close and tomorrow's open" flag.
+`bread/overfit.py` has the Deflated Sharpe Ratio and PBO: use them before believing any new
+backtest, because we've tried many ideas and the best of many tries looks good by luck.
+
+```powershell
+$env:SEC_USER_AGENT = "bread-quant your-email@example.com"   # SEC asks for a contact; sent only to sec.gov
+python earnings_check.py      # first run downloads ~1,500 companies (~5 min), then cached
+```
+
 ## Robustness check
 
 `python robustness.py` (3-5 minutes) checks whether the edge is real: worst drawdown
