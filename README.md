@@ -97,6 +97,9 @@ Plug in your own numbers, e.g.
   entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
 - `python vol_radar.py --test` then `python vol_radar.py --earnings` after the close: ranks the
   S&P 1500 by expected next-day move (volatility clustering + attention), tested out-of-sample.
+- `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
+  -40% dip buy, +20% week, volume rebound, 3x-volume record breakout...) on the whole S&P 1500 instead
+  of the one stock in the video. Notes on his method: `research/ziptrader.md`.
 - `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
 
 ## Robustness check
@@ -148,6 +151,8 @@ vol_radar.py         evening expected-movers list + its out-of-sample test
 bread/orb.py         ORB rules
 bread/universe.py    S&P 1500 universe loader
 scout_check.py       live levels, stops and sizing for scout ideas
+zip_rules.py         ZipTrader's chart rules as an event study on the S&P 1500
+research/ziptrader.md  his method as if/then rules, what's testable, where it fits the radar
 scout/               weekly scout process, template and watchlists
 bread/rotation.py    rotation rules
 tests/               mechanics tests on synthetic prices
