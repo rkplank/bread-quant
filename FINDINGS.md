@@ -16,8 +16,6 @@ runs from the user's machine.
 | 9/20 SMA cross + volume | +0.25R on ETFs in both periods, -11% DD; collapses on stocks minus top 5 | Best of the classic setups on ETFs; low exposure. |
 | QQQ 2x / 3x + 200-day trend filter (1999-2026) | 2x: 12.1% CAGR but -80% DD (dot-com whipsaws); 3x: -93% DD | The filter alone doesn't make leverage survivable. |
 
-| Classic setups, 2026-12-12 run on ETFs and stocks | See rows above | Logged here |
-
 ## 2026-12-13
 
 | Test | Result | Verdict |
@@ -25,8 +23,11 @@ runs from the user's machine.
 | SENS concentration (2016-2026 history: 22% arith return, 92% vol) | Volatility drag ~42%/yr; Kelly 27% full / 13% half. 5-yr sim median: 90% SENS 0.50x (50% chance of losing half) vs 25% SENS 2.30x vs 100% QQQ 2.46x | 90% SENS is the worst choice even before any opinion on the company |
 | Same, assuming SENS averages 40%/yr | Kelly 47% full / 24% half. Median: 90% SENS 1.09x (34% chance of losing half), 25% SENS 2.87x (best), 100% QQQ 2.46x | Even if the thesis is right, ~20-25% beats 90% |
 | Episodic pivot, daily bars, S&P 1500 (2012-2026) | 1,100-1,240 trades, exp_R +0.01 to +0.06, CAGR negative in both periods; worse without top 5 | Daily-bar version fails. Caveat: real EP traders enter on gap day intraday and judge catalyst quality, which daily data can't do |
+| Stocks-in-play ORB, 5-min bars, S&P 1500, Sep 18 - Dec 11 2026 (60 days) | Paper rules: 987 trades, 7.7% win rate, -0.51R gross / -0.78R net. Long-only, 5-min-bar stop: -0.13R gross. Best: bar stop + RVOL >= 3, 209 trades, -0.04R gross, ~0% total | No edge in this window. The 10%-ATR-stop rows are biased low: on 5-min bars we can't tell whether the stop or the entry came first, so we count the stop (the paper used 1-min bars). The bar-stop rows are fairer and still flat to negative |
 
- no purely technical rule we tested beats buying and holding the index
+## Big picture so far
+
+No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
 on a risk-adjusted basis once hindsight is removed. That matches the research on simple
 technical rules: they're widely known and mostly arbitraged away. Edge for a small account
 more likely comes from (1) information work (the scout, measured in the tracker), (2) sizing and
