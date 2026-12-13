@@ -37,7 +37,9 @@ def score(picks: pd.DataFrame, prices: dict[str, pd.DataFrame], bench: str = "SP
         b_i0 = b.index.searchsorted(after[0])
         b_entry = b["Open"].iloc[b_i0]
         sign = -1 if str(p.get("direction", "long")).lower() == "short" else 1
-        r = {"date": p.date, "ticker": t, "source": p.source, "entry": round(entry, 2)}
+        tag = str(p.get("thesis", "")).split(" ")[0]
+        r = {"date": p.date, "ticker": t, "source": p.source,
+             "tag": tag if tag in ("MAIN", "SIDE") else "", "entry": round(entry, 2)}
         for h in HORIZONS:
             if i0 + h < len(df) and b_i0 + h < len(b):
                 ret = sign * (df["Close"].iloc[i0 + h] / entry - 1)
@@ -65,13 +67,15 @@ def main() -> None:
     s = score(picks, prices)
     pd.set_option("display.width", 200)
     print(s.round(3).to_string(index=False))
-    print("\nSummary (only picks old enough for each horizon):")
-    for h in HORIZONS:
-        c = f"vs_spy_{h}d"
-        if c in s and s[c].notna().any():
-            v = s[c].dropna()
-            print(f"  {h:>3}d: n={len(v):>3}  beat SPY {(v > 0).mean():.0%}  "
-                  f"avg excess {v.mean():+.1%}  median {v.median():+.1%}")
+    groups = [("all", s)] + [(f"{src} {tag or 'untagged'}", g) for (src, tag), g in s.groupby(["source", "tag"])]
+    for name, g in groups:
+        print(f"\nSummary: {name} (only picks old enough for each horizon):")
+        for h in HORIZONS:
+            c = f"vs_spy_{h}d"
+            if c in g and g[c].notna().any():
+                v = g[c].dropna()
+                print(f"  {h:>3}d: n={len(v):>3}  beat SPY {(v > 0).mean():.0%}  "
+                      f"avg excess {v.mean():+.1%}  median {v.median():+.1%}")
 
 
 if __name__ == "__main__":

@@ -1,33 +1,38 @@
 date,ticker,source,direction,thesis,link
-2026-11-11,APLD,ZipTrader,long,AI data-center landlord -67%; 15-yr leases; repeated Nov 23 (close >17.91 trigger),https://www.youtube.com/watch?v=_YNEvJhK0UE
-2026-11-11,MCHP,ZipTrader,long,Microcontrollers -43% from record; cycle recovery,https://www.youtube.com/watch?v=_YNEvJhK0UE
-2026-11-11,NVDA,ZipTrader,long,Dip buy -27% from Oct 6 record; reclaim 173.73 close; repeated Nov 13/17/23/25 and Dec 1,https://www.youtube.com/watch?v=_YNEvJhK0UE
-2026-11-11,RDDT,ZipTrader,long,-63% from high; close >101.89 = long; <89.28 = selling not done,https://www.youtube.com/watch?v=_YNEvJhK0UE
-2026-11-11,SOFI,ZipTrader,long,-49% from high; close >17.74 (above 200-day) = long,https://www.youtube.com/watch?v=_YNEvJhK0UE
-2026-11-23,MRVL,ZipTrader,long,Custom AI chips -61%; close >133.55 trigger; Dec 1 earnings,https://www.youtube.com/watch?v=tLYwJcxZGtk
-2026-11-23,MU,ZipTrader,long,-51% from record; cheapest AI stock on earnings; close >656.39 trigger; repeated Dec 13,https://www.youtube.com/watch?v=tLYwJcxZGtk
-2026-11-23,VRT,ZipTrader,long,AI power/cooling -56%; close >176.73 = long; <150 = wait,https://www.youtube.com/watch?v=tLYwJcxZGtk
-2026-11-25,AMD,ZipTrader,long,-36% from record; under 200-day; repeated Dec 13,https://www.youtube.com/watch?v=TYPcEac-MTw
-2026-11-25,BE,ZipTrader,long,Fuel cells for AI -55%; >193.30 trigger; repeated Dec 10 and Dec 13,https://www.youtube.com/watch?v=TYPcEac-MTw
-2026-11-25,CRWV,ZipTrader,long,AI landlord -77%; bounced off $40 IPO price on 1.7x vol; >60.77 trigger,https://www.youtube.com/watch?v=TYPcEac-MTw
-2026-11-25,NVTS,ZipTrader,long,'Main entree' -80%; GaN/SiC power chips; no debt; speculative,https://www.youtube.com/watch?v=TYPcEac-MTw
-2026-11-25,SNDK,ZipTrader,long,Flash memory -73%; ~2.8x guided earnings; close >94.40 trigger,https://www.youtube.com/watch?v=TYPcEac-MTw
-2026-12-01,AGLT,ZipTrader,long,Robotics 'a little': Agility Digit humanoid; no details given,https://www.youtube.com/watch?v=yGkhPQ53Ajs
-2026-12-01,GOOGL,ZipTrader,long,Robotics 'base': Gemini Robotics 2; no entry level given,https://www.youtube.com/watch?v=yGkhPQ53Ajs
-2026-12-01,ISRG,ZipTrader,long,Robotics 'add': da Vinci; sales +22%,https://www.youtube.com/watch?v=yGkhPQ53Ajs
-2026-12-01,SYM,ZipTrader,long,Robotics dip buy: down >50% from high; sales +25%,https://www.youtube.com/watch?v=yGkhPQ53Ajs
-2026-12-01,TER,ZipTrader,long,Robotics dip buy: down >50% from high; Universal Robots best Q3,https://www.youtube.com/watch?v=yGkhPQ53Ajs
-2026-12-03,SPCX,ZipTrader,long,LT bull but 'not a good price'; close >143 = bounce has legs; <124 = selling not done,https://www.youtube.com/watch?v=WNZ4aADk2ko
-2026-12-08,CIBR,ZipTrader,long,Cyber ETF; his preferred vehicle; stage in over 3 tranches,https://www.youtube.com/watch?v=8IYtlQlgADU
-2026-12-08,CRWD,ZipTrader,long,Post-quantum cyber; +28% sales; 46.9% above 200-day,https://www.youtube.com/watch?v=8IYtlQlgADU
-2026-12-08,FFIV,ZipTrader,long,Post-quantum cyber value angle; 6.1x sales; +13% sales,https://www.youtube.com/watch?v=8IYtlQlgADU
-2026-12-08,NET,ZipTrader,long,Post-quantum cyber; +39% sales; record close Dec 4,https://www.youtube.com/watch?v=8IYtlQlgADU
-2026-12-08,PANW,ZipTrader,long,Post-quantum cyber; record breakout on 3x vol; holds above 419.91 = real,https://www.youtube.com/watch?v=8IYtlQlgADU
-2026-12-08,S,ZipTrader,long,Post-quantum cyber; riskiest; +20% on earnings + $300M buyback,https://www.youtube.com/watch?v=8IYtlQlgADU
 2026-12-12,CIEN,Claude,long,Guidance raise +33% FY27; sold off on one-time charge and market selloff,scout/2026-12-14.md
 2026-12-12,IESC,Claude,long,Chairman/CEO/CFO insider cluster ~$1.2M after drawdown,scout/2026-12-14.md
 2026-12-12,LKQ,Claude,long,Four-director insider cluster; tax-loss bounce candidate,scout/2026-12-14.md
 2026-12-12,MLYS,Claude,long,PDUFA Dec 22 binary at 52-week low,scout/2026-12-14.md
 2026-12-12,MTDR,Claude,long,CEO/President/director insider cluster (weaker signal),scout/2026-12-14.md
 2026-12-13,BKV,Claude,long,Director + CEO open-market buys Dec 2026; watchlist pending 50-day reclaim,scout/2026-12-14.md
-2026-12-13,TSM,ZipTrader,long,Sales +41%; down 32% from record; death cross; close >378.32 = strength,https://www.youtube.com/watch?v=M5VwcO03Cpk
+2026-10-22,APLD,ZipTrader,long,SIDE #2; $36B contracts; insiders bought ~18; close below 17.65 breaks setup,http://www.youtube.com/watch?v=CsTZqZk_35k
+2026-10-22,CRWV,ZipTrader,long,MAIN #1; financing scare not business scare; $104B contracts; close below 57 breaks,http://www.youtube.com/watch?v=CsTZqZk_35k
+2026-10-22,IREN,ZipTrader,long,SIDE #4; most oversold RSI ~24; $9.7B MSFT deal; shelf 25-26,http://www.youtube.com/watch?v=CsTZqZk_35k
+2026-10-22,NBIS,ZipTrader,long,SIDE #3; strongest chart; higher lows; support 160-165; close below 146 breaks,http://www.youtube.com/watch?v=CsTZqZk_35k
+2026-10-29,WULF,ZipTrader,long,MAIN $19B Anthropic lease; down 59%; floor 10-10.50,http://www.youtube.com/watch?v=SjujgmG88Mk
+2026-11-02,CRDO,ZipTrader,long,SIDE #3; down 51%; rev +115%; 24x earnings; close below 143 breaks setup,http://www.youtube.com/watch?v=-9uTdWvd7tE
+2026-11-02,GOOGL,ZipTrader,long,MAIN #1; down 32%; cloud +103%; 14.6x trailing P/E lowest since 2012,http://www.youtube.com/watch?v=-9uTdWvd7tE
+2026-11-02,MRVL,ZipTrader,long,SIDE #2; down 40%; growth speeding up to 52%; close above 200 fixes setup,http://www.youtube.com/watch?v=-9uTdWvd7tE
+2026-11-02,UCTT,ZipTrader,long,SIDE #4; down 66%; record rev +49%; 9-10x fwd P/E; close below 44 breaks,http://www.youtube.com/watch?v=-9uTdWvd7tE
+2026-11-06,NVDA,ZipTrader,long,MAIN down 25%; 12.7x fwd P/E below S&P 500; close above 190 to reclaim,http://www.youtube.com/watch?v=ZTYvRmgMY_I
+2026-11-09,NVTS,ZipTrader,long,MAIN 800V DC power chips; down 73%; rev back to growth +38%; book-to-bill 2,http://www.youtube.com/watch?v=1tdM96e21bo
+2026-11-11,MCHP,ZipTrader,long,SIDE Microcontrollers -43% from record; cycle recovery,https://www.youtube.com/watch?v=_YNEvJhK0UE
+2026-11-11,RDDT,ZipTrader,long,SIDE -63% from high; close >101.89 = long; <89.28 = selling not done,https://www.youtube.com/watch?v=_YNEvJhK0UE
+2026-11-11,SOFI,ZipTrader,long,SIDE -49% from high; close >17.74 (above 200-day) = long,https://www.youtube.com/watch?v=_YNEvJhK0UE
+2026-11-23,MU,ZipTrader,long,MAIN -51% from record; cheapest AI stock on earnings; close >656.39 trigger; repeated Dec 13,https://www.youtube.com/watch?v=tLYwJcxZGtk
+2026-11-23,VRT,ZipTrader,long,SIDE AI power/cooling -56%; close >176.73 = long; <150 = wait,https://www.youtube.com/watch?v=tLYwJcxZGtk
+2026-11-25,AMD,ZipTrader,long,SIDE -36% from record; under 200-day; repeated Dec 13,https://www.youtube.com/watch?v=TYPcEac-MTw
+2026-11-25,BE,ZipTrader,long,SIDE Fuel cells for AI -55%; >193.30 trigger; repeated Dec 10 and Dec 13,https://www.youtube.com/watch?v=TYPcEac-MTw
+2026-11-25,SNDK,ZipTrader,long,SIDE Flash memory -73%; ~2.8x guided earnings; close >94.40 trigger,https://www.youtube.com/watch?v=TYPcEac-MTw
+2026-12-01,AGLT,ZipTrader,long,SIDE Robotics 'a little': Agility Digit humanoid; no details given,https://www.youtube.com/watch?v=yGkhPQ53Ajs
+2026-12-01,ISRG,ZipTrader,long,SIDE Robotics 'add': da Vinci; sales +22%,https://www.youtube.com/watch?v=yGkhPQ53Ajs
+2026-12-01,SYM,ZipTrader,long,SIDE Robotics dip buy: down >50% from high; sales +25%,https://www.youtube.com/watch?v=yGkhPQ53Ajs
+2026-12-01,TER,ZipTrader,long,SIDE Robotics dip buy: down >50% from high; Universal Robots best Q3,https://www.youtube.com/watch?v=yGkhPQ53Ajs
+2026-12-03,SPCX,ZipTrader,long,MAIN LT bull but 'not a good price'; close >143 = bounce has legs; <124 = selling not done,https://www.youtube.com/watch?v=WNZ4aADk2ko
+2026-12-08,CIBR,ZipTrader,long,MAIN Cyber ETF; his preferred vehicle; stage in over 3 tranches,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-08,CRWD,ZipTrader,long,SIDE Post-quantum cyber; +28% sales; 46.9% above 200-day,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-08,FFIV,ZipTrader,long,SIDE Post-quantum cyber value angle; 6.1x sales; +13% sales,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-08,NET,ZipTrader,long,SIDE Post-quantum cyber; +39% sales; record close Dec 4,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-08,PANW,ZipTrader,long,SIDE Post-quantum cyber; record breakout on 3x vol; holds above 419.91 = real,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-08,S,ZipTrader,long,SIDE Post-quantum cyber; riskiest; +20% on earnings + $300M buyback,https://www.youtube.com/watch?v=8IYtlQlgADU
+2026-12-13,TSM,ZipTrader,long,MAIN Sales +41%; down 32% from record; death cross; close >378.32 = strength,https://www.youtube.com/watch?v=M5VwcO03Cpk
