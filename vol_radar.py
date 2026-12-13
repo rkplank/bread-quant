@@ -69,22 +69,30 @@ HAR_FEATURES = ["r1", "r5", "r22", "rvol", "vol_regime"]
 
 
 def fit_har(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, end: pd.Timestamp, n: int = 400_000,
-            seed: int = 0) -> np.ndarray:
-    """OLS of log(next-day range) on log features, fitted only on data before `end`."""
-    cols = [np.log(p[k].where(eligible).loc[:end - pd.Timedelta(days=1)].stack()) for k in HAR_FEATURES]
-    y = np.log(p["next_range_pct"].where(eligible).loc[:end - pd.Timedelta(days=1)].stack())
-    df = pd.concat(cols + [y], axis=1, keys=HAR_FEATURES + ["y"]).replace([np.inf, -np.inf], np.nan).dropna()
+            seed: int = 0, earn: pd.DataFrame | None = None) -> np.ndarray:
+    """OLS of log(next-day range) on log features (+ an earnings-tonight dummy), data before `end` only."""
+    cut = end - pd.Timedelta(days=1)
+    cols = [np.log(p[k].where(eligible).loc[:cut].stack()) for k in HAR_FEATURES]
+    keys = list(HAR_FEATURES)
+    if earn is not None:
+        cols.append(earn.reindex_like(p["close"]).fillna(False).astype(float).where(eligible).loc[:cut].stack())
+        keys.append("earn")
+    y = np.log(p["next_range_pct"].where(eligible).loc[:cut].stack())
+    df = pd.concat(cols + [y], axis=1, keys=keys + ["y"]).replace([np.inf, -np.inf], np.nan).dropna()
     if len(df) > n:
         df = df.sample(n, random_state=seed)
-    X = np.column_stack([np.ones(len(df)), df[HAR_FEATURES].to_numpy()])
+    X = np.column_stack([np.ones(len(df)), df[keys].to_numpy()])
     beta, *_ = np.linalg.lstsq(X, df["y"].to_numpy(), rcond=None)
     return beta
 
 
-def har_score(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, beta: np.ndarray) -> pd.DataFrame:
+def har_score(p: dict[str, pd.DataFrame], eligible: pd.DataFrame, beta: np.ndarray,
+              earn: pd.DataFrame | None = None) -> pd.DataFrame:
     out = beta[0]
     for b, k in zip(beta[1:], HAR_FEATURES):
         out = out + b * np.log(p[k].where(eligible).clip(lower=1e-6))
+    if earn is not None and len(beta) > len(HAR_FEATURES) + 1:
+        out = out + beta[-1] * earn.reindex_like(p["close"]).fillna(False).astype(float)
     return out
 
 
@@ -117,6 +125,8 @@ def main() -> None:
     ap.add_argument("--min-dollar-vol", type=float, default=20e6)
     ap.add_argument("--min-price", type=float, default=5.0)
     ap.add_argument("--earnings", action="store_true", help="look up next earnings dates (slower)")
+    ap.add_argument("--with-earnings", action="store_true",
+                    help="add 'reports tonight' as a model feature (SEC EDGAR history; needs SEC_USER_AGENT)")
     a = ap.parse_args()
 
     prices = load_prices(sp1500(), start="2012-01-01")
@@ -125,13 +135,25 @@ def main() -> None:
     sc = score(p, eligible)
     beta = fit_har(p, eligible, SPLIT)                      # fitted on 2012-2019 only
     har = har_score(p, eligible, beta)
+    earn = None
+    if a.with_earnings:
+        from bread.earnings import earnings_panel
+        earn = earnings_panel(list(p["close"].columns), p["close"].index)
 
     if a.test:
         print("HAR model weights (fitted on 2012-2019): " + ", ".join(
             f"{k} {b:+.2f}" for k, b in zip(["const"] + HAR_FEATURES, beta)))
         y = p["next_range_pct"].where(eligible)
         rows = {}
-        for name, s in [("HAR model", har), ("equal-weight ranks", sc), ("ATR% alone", p["atr_pct"].where(eligible))]:
+        models = [("HAR model", har)]
+        if earn is not None:
+            beta_e = fit_har(p, eligible, SPLIT, earn=earn)
+            print("HAR + earnings weights: " + ", ".join(
+                f"{k} {b:+.2f}" for k, b in zip(["const"] + HAR_FEATURES + ["earn"], beta_e)))
+            print(f"  (earn {beta_e[-1]:+.2f} in log terms = reporting nights move about {np.exp(beta_e[-1]):.1f}x more)")
+            models.append(("HAR + earnings", har_score(p, eligible, beta_e, earn)))
+        models += [("equal-weight ranks", sc), ("ATR% alone", p["atr_pct"].where(eligible))]
+        for name, s in models:
             for tag, dates in [("IS 2012-19", sc.index[(sc.index < SPLIT)][300:]), ("OOS 2020+", sc.index[sc.index >= SPLIT][:-1])]:
                 rows[f"{name} | {tag}"] = evaluate(s, y, a.top, dates)
         df = pd.DataFrame(rows).T
@@ -145,9 +167,21 @@ def main() -> None:
         return
 
     # Live list uses the HAR model refitted on all history.
-    har = har_score(p, eligible, fit_har(p, eligible, har.index[-1] + pd.Timedelta(days=1)))
+    end = har.index[-1] + pd.Timedelta(days=1)
     last = har.index[-1]
-    s = np.exp(har.loc[last].dropna()).nlargest(a.top)
+    tonight = None
+    if earn is not None:
+        from bread.earnings import reports_tonight, upcoming_earnings
+        beta_e = fit_har(p, eligible, end, earn=earn)
+        base = har_score(p, eligible, beta_e[:-1])
+        pool = base.loc[last].dropna().nlargest(200).index      # Yahoo lookups only for the top 200
+        up = upcoming_earnings(list(pool), last)
+        nxt = pd.bdate_range(last + pd.Timedelta(days=1), periods=1)[0]
+        tonight = reports_tonight(up, last, nxt).reindex(p["close"].columns).fillna(False)
+        live = base.loc[last] + beta_e[-1] * tonight.astype(float)
+    else:
+        live = har_score(p, eligible, fit_har(p, eligible, end)).loc[last]
+    s = np.exp(live.dropna()).nlargest(a.top)
     out = pd.DataFrame({
         "expected_range": (s * 100).round(1).astype(str) + "%",
         "price": p["close"].loc[last, s.index].round(2),
@@ -156,6 +190,8 @@ def main() -> None:
         "rvol": p["rvol"].loc[last, s.index].round(1),
         "today_move": (p["close"].loc[last, s.index] / p["close"].shift(1).loc[last, s.index] - 1).map("{:+.1%}".format),
     })
+    if tonight is not None:
+        out["reports_tonight"] = tonight[s.index].map({True: "YES", False: ""})
     if a.earnings:
         import yfinance as yf
         dates = {}
