@@ -31,6 +31,7 @@ Usage:
     python vol_radar.py                            # tonight's list for tomorrow (run after the close)
     python vol_radar.py --horizon 5                # rank by expected 5-day swing instead
     python vol_radar.py --top 30 --earnings        # also show next earnings dates for the list
+    python vol_radar.py --log-iv 100               # also log implied vol for the top 100 (forward test)
 """
 from __future__ import annotations
 
@@ -270,6 +271,8 @@ def main() -> None:
     ap.add_argument("--with-earnings", action="store_true",
                     help="(default when SEC_USER_AGENT is set) add earnings dates as a model feature")
     ap.add_argument("--no-earnings", action="store_true", help="skip the earnings feature (faster, weaker)")
+    ap.add_argument("--log-iv", type=int, default=0, metavar="N",
+                    help="also log options-implied vol for the top N names to tracker/iv_log.csv (e.g. 100)")
     a = ap.parse_args()
     if a.no_earnings:
         a.with_earnings = False
@@ -372,6 +375,16 @@ def main() -> None:
     if len(prog):
         print(f"\nMoves in progress (day 2-3 after a shock), ranked by expected 5-day range:")
         print(table(prog.index).to_string())
+    if a.log_iv:
+        from bread.iv import log_iv
+        names = exp[1].dropna().nlargest(a.log_iv).index
+        radar = pd.DataFrame({
+            "price": p["close"].loc[last, names], "exp_1d": exp[1][names], "exp_5d": exp[5][names],
+            "exp_10d": exp[10][names], "atr_pct": p["atr_pct"].loc[last, names],
+            "reports_10d": window[10][names] if window else np.nan,
+        }, index=names)
+        print(f"\n[iv] fetching option chains for the top {len(names)} names (~1-2 min)...")
+        log_iv(radar, last)
     print("\nexpected_range = tomorrow's high-low (incl. gap); exp_5d / exp_10d = high-low over the next 5 / 10 sessions.\n"
           "These are expected to MOVE, not to go up. Direction and timing come from the morning plan:"
           " in_play.py at 9:36, then your chart (VWAP, opening range, EMAs) and a plan card.")
