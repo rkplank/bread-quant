@@ -1,0 +1,8 @@
+list_date,source,rank,ticker,group,exp_1d,exp_5d,exp_10d,reports_tonight
+2026-12-11,watch,1,RH,post-crash,0.105,,,
+2026-12-11,watch,2,BHF,post-crash,0.089,,,
+2026-12-11,watch,3,VSAT,unexplained-volume,0.078,,,
+2026-12-11,watch,4,MU,ai-hardware,0.073,,,
+2026-12-11,watch,5,CIEN,ai-hardware,0.074,,,
+2026-12-11,watch,6,LEU,nuclear,0.075,,,
+2026-12-11,watch,7,IESC,swing-scout,,,,

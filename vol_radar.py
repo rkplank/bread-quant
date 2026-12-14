@@ -375,6 +375,15 @@ def main() -> None:
     if len(prog):
         print(f"\nMoves in progress (day 2-3 after a shock), ranked by expected 5-day range:")
         print(table(prog.index).to_string())
+    # Save tonight's list so radar_score.py can grade it after the next session.
+    from bread.radar_log import save_list
+    names = list(s.index)
+    save_list(pd.DataFrame({
+        "ticker": names, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
+        "exp_10d": exp[10][names].values,
+        "reports_tonight": tonight[names].values if tonight is not None else "",
+    }), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
+    print(f"\n[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
     if a.log_iv:
         from bread.iv import log_iv
         names = exp[1].dropna().nlargest(a.log_iv).index

@@ -39,6 +39,12 @@ runs from the user's machine.
 | Implied-vol log started (`vol_radar.py --log-iv 100`, Dec 11 close, run Dec 13) | 98 of 100 names had option data, 96 with live bid/ask | Forward test only; score once there are 4-6 weeks of nightly rows |
 | ZipTrader pick tracker vs SPY / QQQ / SMH (52 picks, Aug 10 - Dec 13 videos, first call per ticker, entry next open; user's run Dec 14) | 60-day (n = 20): beat SPY 30%, avg -9.7%, median -17.9%; vs QQQ avg -6.4%, median -14.6%; vs SMH avg +4.3%, median -4.7% (SMH itself fell, so that bar was low). 20-day (n = 39): beat SPY 33%, median -7.7%. MAIN picks did worse than SIDE: 20-day beat SPY 24% (avg -9.7%) vs 41% (avg -0.8%). Averages are carried by a few winners (ZS +88%, PANW +58%, TEM +48%, CRWD +39% vs SMH at 60d); 40-50% losses were common (APLD, CLSK, CRWV, RDW, IREN, NBIS) | No sign of stock-picking skill so far: the typical pick lost to every benchmark at every horizon, and his highest-conviction calls did worst. The payoff is lottery-like (a few big winners, many big losers), which our 3-5% risk stops and 20-35% sizing handle badly. Use him as a theme/idea feed only; never size off his conviction. Caveat: one regime (includes the Nov AI selloff), small n. June-July picks will add 120-day results |
 
+## 2026-12-14
+
+| Test | Result | Verdict |
+|---|---|---|
+| Live radar day 1: Dec 14 watchlist (RH, BHF, VSAT, MU, CIEN, LEU + IESC scout), scored with `radar_score.py --date 2026-12-11 --source watch` | Pending: the cloud container can't reach market data, so the user runs the score. Fill in lift, top-10% hit rate and each name's percentile here | One session is one sample: it can't confirm or kill the model. Bar to judge after 10-20 sessions: lift near 2x and roughly 60%+ of picks in the day's top 10% |
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index

@@ -96,7 +96,10 @@ Plug in your own numbers, e.g.
 - `python in_play.py --account 15000 --risk 0.01`: run after 9:36 AM ET. Today's stocks in play with
   entry, stops and size; logs signals to `tracker/orb_signals.csv` for paper trading.
 - `python in_play.py --watch RH BHF ...`: morning levels for just your watchlist (OR, VWAP, vs SPY, size).
-- `python radar_score.py`: live scorecard; did each logged radar list actually move the next day? (needs `vol_radar.py --log-iv 100` each evening)
+- `python radar_score.py`: live scorecard. `vol_radar.py` saves each night's top names to `tracker/radar_lists.csv`
+  (morning watchlists go there too, with `source=watch`); this grades every list against the next session: each
+  name's range percentile vs the liquid S&P 1500, lift, top-10% hit rate, SPY/QQQ for scale. Runs intraday too
+  (marked partial, replaced by the after-close run). Results accumulate in `tracker/radar_scores.csv`.
 - `python vol_radar.py` after the close (add `--test` to re-check it, `--earnings` for next report dates). Uses HAR + earnings when SEC_USER_AGENT is set; `--no-earnings` to skip. Ranks the
   S&P 1500 by expected next-day move (volatility clustering + attention), tested out-of-sample.
   Also shows expected 5- and 10-day swings (`exp_5d`, `exp_10d`; rank by them with `--horizon 5`)
