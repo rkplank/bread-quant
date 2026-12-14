@@ -78,6 +78,13 @@ only VIX >= 35 → QQQ held up (9 events). See FINDINGS.md.
 Hype note: two of these videos carried paid promotions (Webull, and OBAI at $34,000 via a media firm). Treat any
 ticker inside a sponsor segment as an ad, not a pick.
 
+## His self-reported track record (the "PAST CALL" lines)
+
+When he brings up his own old calls, they're mostly the huge winners: MU from $106 (Jun 2025), NVDA from $38
+(May 2023), PLTR from $7 (Sep 2022), AMD from $76 (Apr 2025), TSM from $136 (Mar 2024). The misses come up
+less often (RDW -71% from its high, PLAB "early and so far wrong", NVTS -53% from his $18.30 call, Lucid in
+2021). That's a sample he picked, so it stays out of the tracker. Only every call in a stretch of videos counts.
+
 ## Where he fits the volatility radar
 
 The radar finds the names likely to move; the user picks direction and timing. Charlie's material gives that
