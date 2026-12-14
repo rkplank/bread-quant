@@ -52,3 +52,19 @@ def test_direction_record_and_score(tmp_path):
     assert np.isclose(sc.at["MU", "base_close"], 0.10)               # baseline long (above open)
     assert np.isnan(sc.at["BHF", "you_close"])
     assert "you right 50%" in report(sc.reset_index())
+
+
+def test_cluster_strips_the_market_and_does_not_chain():
+    rng = np.random.default_rng(1)
+    mkt = rng.normal(0, 0.03, len(D))                    # strong common factor (risk-off tape)
+    semi = rng.normal(0, 0.02, len(D))
+    r = pd.DataFrame({
+        "MU": mkt + semi + rng.normal(0, 0.006, len(D)),
+        "SNDK": mkt + semi + rng.normal(0, 0.006, len(D)),
+        "LBRT": mkt + rng.normal(0, 0.02, len(D)),       # same market beta, no semi factor
+        "DOCN": mkt + rng.normal(0, 0.02, len(D)),
+    }, index=D)
+    raw = cluster(r, list(r))
+    assert raw.nunique() < 4                             # raw correlation lumps them together
+    g = cluster(r, list(r), market=pd.Series(mkt, index=D))
+    assert g["MU"] == g["SNDK"] and g["LBRT"] != g["MU"] and g["DOCN"] not in (g["MU"], g["LBRT"])

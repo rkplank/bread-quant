@@ -1,7 +1,7 @@
 """How the nightly radar list is presented: groups instead of 25 lookalike names, gap names apart, a plan file.
 
 The model's ranking is untouched. This only changes what you look at:
-  - correlated names are grouped (60-day daily-return correlation), one representative per group,
+  - correlated names are grouped (60-day market-adjusted daily-return correlation), one per group,
     so 11 semis read as one idea, not 11
   - names reporting earnings tonight go in their own section: their range is mostly the opening gap,
     which you can't enter at 9:36 with a stop
@@ -14,22 +14,42 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-CORR_MIN = 0.5      # join a group if the average correlation with its members is at least this
+CORR_MIN = 0.4      # join a group only if market-adjusted correlation with every member is at least this
 LOOKBACK = 60       # trading days of returns used for the correlation
 
 
-def cluster(returns: pd.DataFrame, order: list[str], corr_min: float = CORR_MIN) -> pd.Series:
-    """Greedy grouping in rank order: each name joins the existing group it is most correlated with
-    (average over that group's members) if that average >= corr_min, else starts a new group.
+def residuals(returns: pd.DataFrame, market: pd.Series | None) -> pd.DataFrame:
+    """Strip the market out of each name's daily returns (beta-adjusted). In a risk-off tape every
+    high-beta stock moves together, so raw correlation lumps oil services in with semis."""
+    if market is None:
+        return returns
+    m = market.reindex(returns.index)
+    out = {}
+    for t in returns:
+        y = returns[t]
+        ok = y.notna() & m.notna()
+        if ok.sum() < 20:
+            out[t] = y * np.nan
+            continue
+        beta = np.cov(y[ok], m[ok])[0, 1] / m[ok].var()
+        out[t] = y - beta * m
+    return pd.DataFrame(out)
+
+
+def cluster(returns: pd.DataFrame, order: list[str], corr_min: float = CORR_MIN,
+            market: pd.Series | None = None) -> pd.Series:
+    """Greedy grouping in rank order on market-adjusted returns: a name joins an existing group only
+    if its correlation with EVERY member is >= corr_min (complete linkage, so groups can't chain
+    from semis to oil to cloud); among the groups it qualifies for, the one with the highest average.
     Returns ticker -> group number (1 = the group of the top-ranked name)."""
-    c = returns.reindex(columns=order).corr(min_periods=20)
+    c = residuals(returns.reindex(columns=order), market).corr(min_periods=20)
     groups: list[list[str]] = []
     for t in order:
-        best, best_corr = None, corr_min
+        best, best_avg = None, -1.0
         for g in groups:
-            m = np.nanmean([c.at[t, u] for u in g]) if t in c.index else np.nan
-            if pd.notna(m) and m >= best_corr:
-                best, best_corr = g, m
+            cs = [c.at[t, u] for u in g]
+            if all(pd.notna(x) and x >= corr_min for x in cs) and np.mean(cs) > best_avg:
+                best, best_avg = g, float(np.mean(cs))
         if best is None:
             groups.append([t])
         else:

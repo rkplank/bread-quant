@@ -380,13 +380,14 @@ def main() -> None:
     from bread.radar_log import save_list
     from bread.watchview import LOOKBACK, cluster, plan_markdown, view, write_plan
     names = list(s.index)
-    rets = p["close"][names].pct_change(fill_method=None).iloc[-LOOKBACK:]
-    groups = cluster(rets, names)
+    all_rets = p["close"].pct_change(fill_method=None).iloc[-LOOKBACK:]
+    market = all_rets.where(eligible.iloc[-LOOKBACK:]).mean(axis=1)    # equal-weight liquid S&P 1500
+    groups = cluster(all_rets[names], names, market=market)
     gap = tonight.reindex(names).fillna(False) if tonight is not None else pd.Series(False, index=names)
     trade, gaps = view(out, gap, groups)
     session = pd.bdate_range(last + pd.Timedelta(days=1), periods=1)[0].date()
     print(f"\nWatch view for {session}: {len(trade)} independent ideas among the top {len(names)}"
-          f" (names grouped at 60-day return correlation >= 0.5; best non-earnings name shown per group):")
+          f" (grouped when 60-day market-adjusted return correlation >= 0.4 with every member; best non-earnings name shown per group):")
     cols = [c for c in ["group", "names_in_group", "expected_range", "exp_5d", "price", "ATR%", "today_move",
                         "in_progress", "also"] if c in trade]
     print(trade[cols].to_string())
