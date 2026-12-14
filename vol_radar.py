@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -375,15 +376,36 @@ def main() -> None:
     if len(prog):
         print(f"\nMoves in progress (day 2-3 after a shock), ranked by expected 5-day range:")
         print(table(prog.index).to_string())
-    # Save tonight's list so radar_score.py can grade it after the next session.
+    # Watch view: group lookalikes, set earnings-gap names apart, write tomorrow's plan file.
     from bread.radar_log import save_list
+    from bread.watchview import LOOKBACK, cluster, plan_markdown, view, write_plan
     names = list(s.index)
+    rets = p["close"][names].pct_change(fill_method=None).iloc[-LOOKBACK:]
+    groups = cluster(rets, names)
+    gap = tonight.reindex(names).fillna(False) if tonight is not None else pd.Series(False, index=names)
+    trade, gaps = view(out, gap, groups)
+    session = pd.bdate_range(last + pd.Timedelta(days=1), periods=1)[0].date()
+    print(f"\nWatch view for {session}: {len(trade)} independent ideas among the top {len(names)}"
+          f" (names grouped at 60-day return correlation >= 0.5; best non-earnings name shown per group):")
+    cols = [c for c in ["group", "names_in_group", "expected_range", "exp_5d", "price", "ATR%", "today_move",
+                        "in_progress", "also"] if c in trade]
+    print(trade[cols].to_string())
+    if tonight is None:
+        print("  (earnings off: gap names can't be separated. Set SEC_USER_AGENT.)")
+    elif len(gaps):
+        print(f"\nEarnings gap names (report tonight, watch only; most of the range is the opening gap): "
+              + ", ".join(f"{t} {r['expected_range']}" for t, r in gaps.iterrows()))
+    plan = Path(__file__).resolve().parent / "scout" / f"plan-{session}.md"
+    write_plan(plan, plan_markdown(str(session), trade, gaps))
+    print(f"[radar] plan file: scout/{plan.name}. Fill in BIAS and INVALIDATION for each name tonight.")
+
+    # Save tonight's list so radar_score.py can grade it after the next session.
     save_list(pd.DataFrame({
-        "ticker": names, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
+        "ticker": names, "group": groups.values, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
         "exp_10d": exp[10][names].values,
         "reports_tonight": tonight[names].values if tonight is not None else "",
     }), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
-    print(f"\n[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
+    print(f"[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
     if a.log_iv:
         from bread.iv import log_iv
         names = exp[1].dropna().nlargest(a.log_iv).index

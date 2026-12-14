@@ -85,6 +85,16 @@ Plug in your own numbers, e.g.
 200-day SMA, else IEF. Leverage is rebuilt synthetically from QQQ so the test includes the
 2000-2002 crash. Includes a robustness grid and the current signal.
 
+## Daily routine (radar days)
+
+| When (ET) | Do |
+|---|---|
+| Evening, after the close | `python vol_radar.py --log-iv 100` (with SEC_USER_AGENT set). It prints the list, then a **watch view**: lookalike names grouped (60-day return correlation >= 0.5, one representative per group) and earnings-tonight names set apart as watch-only gap names. It writes `scout/plan-<date>.md`. |
+| Before bed | In the plan file, fill in **BIAS** and **INVALIDATION** for every name: the price or event that proves it wrong. No written invalidation = no trade. |
+| 9:15 | Pre-market refresh: news for every plan name in Fidelity, pre-market gap vs expected range. Cross out anything with news you can't explain. |
+| 9:36 | `python in_play.py --watch <names>`, then `python direction.py` (L / S / Enter for each name, under 2 minutes, **even on days you don't trade**). |
+| After 4:15 | `python radar_score.py` (did the list move?), `python direction.py --score` (was your side right?), `python journal.py --paper y`. |
+
 ## This week's tools
 
 - `python concentration.py` and `python concentration.py --sens-return 0.40`: SENS risk profile,
@@ -114,6 +124,9 @@ Plug in your own numbers, e.g.
 - `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
   -40% dip buy, +20% week, volume rebound, 3x-volume record breakout...) on the whole S&P 1500 instead
   of the one stock in the video. Notes on his method: `research/ziptrader.md`.
+- `python direction.py` / `python direction.py --score`: logs your 9:36 side (long / short / no read) for each plan
+  name with the live price, then scores it to the close and 5 days out against a "go with the first minutes"
+  baseline. This is the test of whether your read adds edge on top of the radar.
 - `python journal.py --paper y`: R-multiple report from `tracker/trades.csv` (paper or real trades).
 
 ## Earnings dates and overfitting checks
