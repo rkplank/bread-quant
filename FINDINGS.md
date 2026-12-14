@@ -43,7 +43,7 @@ runs from the user's machine.
 
 | Test | Result | Verdict |
 |---|---|---|
-| Live radar day 1: Dec 14 watchlist (RH, BHF, VSAT, MU, CIEN, LEU + IESC scout), scored with `radar_score.py --date 2026-12-11 --source watch` | Pending: the cloud container can't reach market data, so the user runs the score. Fill in lift, top-10% hit rate and each name's percentile here | One session is one sample: it can't confirm or kill the model. Bar to judge after 10-20 sessions: lift near 2x and roughly 60%+ of picks in the day's top 10% |
+| Live radar day 1: Dec 14 watchlist (radar names RH, BHF, VSAT, MU, CIEN, LEU + IESC scout swing idea), `radar_score.py --date 2026-12-11 --source watch`, PARTIAL as of 12:53 ET (user's run) | Range percentile vs 1,300 liquid S&P 1500 names: RH 100, BHF 99, CIEN 99, MU 96, VSAT 94, LEU 93, IESC 65. Universe mean range 3.2% (median 2.8%); SPY 1.8%, QQQ 2.5%. All 7: lift 2.38x (2.15x counting each group once), 86% in the top 10%. Radar names only: 6/6 in the top 10%, lift ~2.6x. Predicted vs actual range: RH 10.5/10.6%, BHF 8.9/10.0%, CIEN 7.4/10.3%, MU 7.3/6.6%, VSAT 7.8/6.0%, LEU 7.5/5.9%. Direction split: RH -8.3%, BHF +8.8%, CIEN +5.0%, others within ±2% | A good first day, in line with the backtest (about 2.1-2.6x, 64-78%). It's still one session, partly one regime, and these were the easiest calls (two names on day 2 after a crash). It confirms nothing yet. The radar only predicts how much a name moves, and direction was a coin flip (RH down, BHF up), which is why the entry decision stays with the user. Re-run after the close for final numbers; judge after 10-20 sessions |
 
 ## Big picture so far
 
