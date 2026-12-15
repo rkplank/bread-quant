@@ -132,6 +132,9 @@ failed out of sample. Direction is the user's job, and `direction.py` measures w
 - `python catalyst_test.py` and `python catalyst_test.py --universe pit500`: pre-registered test of four radar
   refinements (earnings timing, each stock's own earnings history, peer reports, a market-regime anchor) plus a
   holiday check. Changes nothing live; rules are in FINDINGS 2026-12-15 and must pass on both universes.
+- `python insider_test.py`: pre-registered small-cap cluster insider-buying test (spec in FINDINGS 2026-12-15 night).
+  The first run downloads the SEC insider bulk files (~3 GB, cached). In-sample runs (2006-17) are logged as variants;
+  `--holdout` runs the 2018+ verdict exactly once (lock file in results/).
 - `python vol_radar.py` now shows each forecast as an average plus an 80% band (`range_80%`, `5d_80%`): 8 in 10
   such names land inside it. Until Dec 14 it showed a median-type number (exp of the log forecast), which is about
   10-15% below the average range; the ranking is unchanged. `--test` adds a calibration table per horizon.
@@ -214,6 +217,8 @@ vol_decay.py         how fast post-shock volatility fades (test + live paths)
 straddle_paper.py    paper straddle overlay on the radar's names (data only)
 radar_ml.py          LightGBM challenger to the radar's HAR model
 catalyst_test.py     pre-registered test: earnings timing/history, peer reports, regime anchor, holidays
+insider_test.py      pre-registered test: small-cap cluster insider buying (SEC Form 4 bulk data)
+bread/insiders.py    SEC insider bulk files + XBRL shares outstanding
 bread/iv.py          nightly implied-vol log (tracker/iv_log.csv, iv_earn_log.csv)
 bread/sectors.py     GICS sector / sub-industry for today's S&P 1500 (peer groups)
 bread/orb.py         ORB rules
