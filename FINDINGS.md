@@ -142,6 +142,10 @@ precisely at the trap. So:
    tool (stop sizing, avoiding surprise volatility), not a profit engine. Then the evidence points to trend following
    and the index for the money, with the radar kept for risk.
 
+## 2026-12-15: SENS year-end guidance claim
+
+2026-12-15 SENS year-end guidance claim. Claim: Goodnow releases guidance unannounced at year end. Record: Senseonics' preliminary Q4 revenue and guidance releases came Jan 5 2017, Jan 2 2024, Jan 8 2025, Jan 12 2026, all early January ahead of JPM healthcare week and none in December. The 2027 guide was pre-announced on the Q3 call (CFO: 'beginning of 2027', 'certainly a $100M company'). Price reactions were mixed: +42% after hours Jan 2025 (Eversense 365 launch news), -5% Jan 2026. Verdict: FAILED as a reason to hold to Dec 31. Nothing in the record lands in December, and the headline number is already public.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
