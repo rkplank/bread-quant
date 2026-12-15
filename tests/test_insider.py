@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bread.insiders import parse_quarter, quarters, shares_at
-from insider_test import (breakeven, build_events, find_signals, outcome, portfolio, stats, untestable_share, verdict,
+from bread.insiders import _keep_filings, classify_untestable, parse_quarter, quarters, shares_at
+from insider_test import (book_missing, breakeven, missing_mask, status_counts, build_events, find_signals, outcome, portfolio, stats, untestable_share, verdict,
                           with_untestable_return)
 
 
@@ -229,3 +229,62 @@ def test_load_prices_retries_empty_answers(tmp_path, monkeypatch):
     calls.clear()
     out = data.load_prices(["AAON", "ABR", "DEAD"], start="2020-01-01", any_age=True, retry_missing=True)
     assert calls[0] == ["DEAD"] and set(out) == {"AAON", "ABR"}
+
+
+def _hist(rows):
+    return pd.DataFrame({"form": [r[0] for r in rows], "filed": pd.to_datetime([r[1] for r in rows]),
+                         "items": [r[2] if len(r) > 2 else "" for r in rows]})
+
+
+E, X = pd.Timestamp("2010-03-01"), pd.Timestamp("2010-05-28")      # a 63-session hold
+
+
+def test_classify_untestable_alive_gone_unknown():
+    # kept filing 10-Qs past the exit: missing data
+    assert classify_untestable(_hist([("10-Q", "2010-02-10"), ("10-Q", "2010-08-10")]), E, X) == ("alive", False)
+    # Form 15 inside the hold after the last 10-K, with a merger proxy and an 8-K 2.01: gone, merger flagged
+    h = _hist([("10-K", "2010-01-15"), ("DEFM14A", "2009-12-01"), ("8-K", "2010-04-01", "2.01,3.01,5.01"),
+               ("15-12B", "2010-04-12")])
+    assert classify_untestable(h, E, X) == ("gone", True)
+    # no deregistration form: last report + 100 days falls inside the hold -> gone, no merger evidence
+    assert classify_untestable(_hist([("10-Q", "2009-12-01")]), E, X) == ("gone", False)
+    # last report + 100 days lands after the exit -> still alive at the exit
+    assert classify_untestable(_hist([("10-Q", "2010-04-20")]), E, X) == ("alive", False)
+    # Form 25 (exchange switch) followed by more 10-Qs: alive
+    h = _hist([("10-Q", "2010-02-10"), ("25-NSE", "2010-03-15"), ("10-Q", "2010-08-10")])
+    assert classify_untestable(h, E, X)[0] == "alive"
+    # reporting stopped long before the signal, or no periodic reports / no history at all
+    assert classify_untestable(_hist([("10-K", "2007-03-01")]), E, X) == ("unknown", False)
+    assert classify_untestable(_hist([("8-K", "2010-04-01", "2.01")]), E, X) == ("unknown", False)
+    assert classify_untestable(None, E, X) == ("unknown", False)
+
+
+def test_keep_filings_filters_forms_and_8k_items():
+    block = {"form": ["4", "10-Q", "8-K", "8-K", "15-12G", "SC 14D9"],
+             "filingDate": ["2010-01-01"] * 6, "items": ["", "", "2.02,9.01", "2.01,9.01", "", ""]}
+    assert list(_keep_filings(block)["form"]) == ["10-Q", "8-K", "15-12G", "SC 14D9"]
+
+
+def test_untestable_rows_dated_and_booked_by_rule():
+    bench = _px("2015-01-01", 400, np.full(400, 100.0), np.linspace(100, 140, 400))  # IWM rises
+    sig = pd.DataFrame({"issuer_cik": [5, 6, 7], "symbol": "x", "signal": bench.index[50], "n_insiders": 2,
+                        "value": 2e5})
+    status = {5: ("gone", True), 6: ("alive", False), 7: ("unknown", False)}
+    ev, c = build_events(sig, {}, {}, lambda cik, w: np.nan, bench, status_fn=lambda cik, e, x: status[cik])
+    ev = ev.set_index("issuer_cik")
+    assert ev.loc[5, "gone_63"] and not ev.loc[6, "gone_63"]
+    assert missing_mask(ev.reset_index()).tolist() == [False, True, True]
+    b = ev.loc[6, "bench_63"]
+    assert b > 0
+    z = book_missing(ev.reset_index(), "zero").set_index("issuer_cik")
+    assert z.loc[5, "ret_63"] == pytest.approx(-0.31)                 # died in the hold: -30% stays
+    assert z.loc[6, "abn_63"] == pytest.approx(-0.01) and z.loc[6, "ret_63"] == pytest.approx(b - 0.01)
+    t = book_missing(ev.reset_index(), "testable", {h: 0.05 for h in (21, 63, 126)}).set_index("issuer_cik")
+    assert t.loc[7, "abn_63"] == pytest.approx(0.05) and t.loc[5, "abn_63"] == pytest.approx(-0.31 - b)
+    d = book_missing(ev.reset_index(), "delist30").set_index("issuer_cik")
+    assert d.loc[6, "ret_63"] == pytest.approx(-0.31)
+    sc = status_counts(ev.reset_index())
+    assert sc["gone"] == 1 and sc["alive"] == 1 and sc["unknown"] == 1 and sc["merger_flag"] == 1
+    # breakeven moves only the missing-data rows
+    be = breakeven(ev.reset_index())
+    assert be["n_untestable"] == 2

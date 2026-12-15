@@ -231,6 +231,46 @@ is unchanged** (untestable signals still count at -30%; same four pass condition
   asked again). A run with the same settings as an earlier one is never logged as a new variant (any mode); the
   variant count is the number of distinct settings.
 
+## 2026-12-15 (6:37 PM ET run): insider test in-sample result, variant 1 — INCONCLUSIVE
+
+User's first in-sample run, spec settings (variant 1). **Holdout untouched.**
+
+- **Testable (still-listed) signals 2006-17:** 1,701 events. 63-day abnormal vs IWM **+4.20%** (median +1.09%),
+  t 4.53 over 128 months, 11 of 11 years positive, beat IWM 53%. This is a **survivorship-biased upper bound**:
+  every one of these companies survived to 2026.
+- **Untestable:** 7,478 of 9,179 in-sample signals (81%); 9,719 of 20,390 overall (no ticker 9,319, no prices 400).
+  At the flat -30% the verdict statistic prints -25.8% and the portfolio -100%. That is an **artifact of the booking
+  rule**, not a result: "no current ticker" mostly means the company vanished years after the signal, not during the
+  63-day hold. Breakeven: the untestable names would need about +1.5% mean abnormal for the mean to clear 2%.
+- **Verdict: inconclusive.** The flat -30% can't tell a buy that preceded a 2014 takeover from one that preceded a
+  bankruptcy inside the hold. Neither number above can be trusted on its own. Next: date the untestable signals
+  (below), then review in-sample again before the holdout.
+
+## 2026-12-15 (late night): untestable signals dated from SEC filing history — rule written BEFORE it is run
+
+This replaces the flat -30% for untestable signals. Written after the in-sample numbers above were seen (so it is a
+change to the in-sample booking, and logged as one) but **before the holdout has been run or the new rule has
+produced any number**. The four pass conditions and the 2018+ holdout are unchanged.
+
+- **Data:** EDGAR submissions API for each untestable company (all pages): periodic reports (10-K/10-Q and their
+  small-business, transition and foreign forms), deregistrations (Forms 15 and 25), merger documents (DEFM14A/C,
+  PREM14A/C, SC 14D9, SC TO-T, SC 13E3) and 8-Ks with Item 2.01 or 5.01.
+- **End date:** the first Form 15/25 filed on or after the last periodic report (less 30 days); if none, the last
+  periodic report + 100 days (the next one never came).
+- **Per signal and hold:** a periodic report filed after the exit, or an end date after the exit -> **alive**
+  (missing data). End date inside the hold -> **gone**, booked at -30% minus costs (the spec's existing mid-hold rule,
+  same as a priced name whose prices stop). No periodic reports at all, or reporting already stopped before the entry
+  -> **unknown** (missing data). A Form 25 followed by more periodic reports is an exchange switch, not an end.
+- **Merger flag (disclosure only):** a gone signal with merger documents within a year before the end date or an 8-K
+  Item 2.01/5.01 within 30 days of it. Counted and printed; it does not change the booking (-30% is harsh for these).
+- **Missing data, three bounds printed:** all at -30% (old rule), abnormal 0 before costs (IWM minus round-trip
+  costs), and abnormal equal to the period's testable mean. **The verdict uses the middle one (IWM minus costs)**,
+  pending the user's confirmation before any holdout run. Reason: the -30% bound is the artifact above, and the
+  testable mean is the survivorship-biased number; "no edge, paid costs" is the neutral assumption.
+- The breakeven line now moves only the missing-data signals (deaths in the hold stay at -30%).
+- The variants log gets a `booking` column (earlier rows: `flat-30`). Rebooking is not a new signal variant, but the
+  change itself is a degree of freedom, which is why it is logged here.
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.
