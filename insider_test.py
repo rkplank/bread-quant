@@ -113,7 +113,8 @@ def untestable_row(sig_row, bench: pd.DataFrame, status_fn=None) -> dict:
     status_fn(cik, entry, exit) -> (status, merger) each hold is dated from SEC filings, and book_missing()
     re-books the ones that were still alive (or can't be dated) as missing data. status_fn=None: all 'gone'."""
     cost = 0.005
-    row = {"ticker": None, "issuer_cik": int(sig_row.issuer_cik), "signal": sig_row.signal, "cap": np.nan,
+    row = {"ticker": None, "symbol": getattr(sig_row, "symbol", None), "issuer_cik": int(sig_row.issuer_cik),
+           "signal": sig_row.signal, "cap": np.nan,
            "cost": cost, "n_insiders": sig_row.n_insiders, "value": sig_row.value, "untestable": True}
     j0 = int(bench.index.searchsorted(sig_row.signal, side="right"))
     for h in HOLDS:
@@ -442,32 +443,16 @@ def report(ev: pd.DataFrame, counts: dict, prices, qqq, start, end, tag: str) ->
     return res
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--window", type=int, default=30)
-    ap.add_argument("--min-insiders", type=int, default=2)
-    ap.add_argument("--min-value", type=float, default=100_000)
-    ap.add_argument("--cooldown", type=int, default=90)
-    ap.add_argument("--holdout", action="store_true", help="ONE TIME: run the 2018+ holdout and print the verdict")
-    ap.add_argument("--force", action="store_true", help="rerun the holdout anyway (the result is no longer clean)")
-    ap.add_argument("--report-only", action="store_true",
-                    help="reprint the report from cached data: no re-download of prices that are already cached "
-                         "(only missing ones are retried). Same settings as an earlier run are never a new variant.")
-    a = ap.parse_args()
-    if not os.environ.get("SEC_USER_AGENT"):
-        raise SystemExit('Set SEC_USER_AGENT first:  $env:SEC_USER_AGENT = "bread-quant YOUR-EMAIL-HERE"')
-    if a.holdout and a.report_only:
-        raise SystemExit("--report-only is for the in-sample report. The holdout is run once, fresh.")
-    if a.holdout and LOCK.exists() and not a.force:
-        raise SystemExit(f"The holdout was already run ({LOCK.read_text().strip()}). It's touched exactly once.")
-
+def prepare(window: int = 30, min_insiders: int = 2, min_value: float = 100_000, cooldown: int = 90,
+            report_only: bool = False) -> dict:
+    """Load SEC purchases, find signals, price what Yahoo has, date the rest from SEC filings, build events."""
     from bread.data import load_prices
     from bread.earnings import ticker_to_cik
     from bread.insiders import classify_untestable, filing_history, load_purchases, shares_at, shares_history
 
     buys = load_purchases()
     buys = buys[buys["filed"] >= START]
-    sig = find_signals(buys, a.window, a.min_insiders, a.min_value, a.cooldown)
+    sig = find_signals(buys, window, min_insiders, min_value, cooldown)
     print(f"[insider] {len(buys):,} qualifying purchase rows -> {len(sig):,} cluster signals "
           f"({(sig['signal'] < SPLIT).sum():,} in 2006-17, {(sig['signal'] >= SPLIT).sum():,} in 2018+)")
     cik_to_ticker = {}
@@ -477,8 +462,8 @@ def main() -> None:
     print(f"[insider] {len(tickers):,} still-listed companies to price (delisted ones can't be priced from Yahoo)")
     # Report-only: cached prices are used at any age (in-sample holds end in 2018) and names Yahoo refused earlier
     # are asked for again. Either way, empty answers get two retries before a name counts as untestable.
-    prices = load_prices(tickers + ["IWM", "QQQ"], start="2005-06-01", any_age=a.report_only,
-                         retry_missing=a.report_only)
+    prices = load_prices(tickers + ["IWM", "QQQ"], start="2005-06-01", any_age=report_only,
+                         retry_missing=report_only)
     iwm, qqq = prices.pop("IWM"), prices.pop("QQQ")
 
     # Shares come from ~3,000 SEC companyfacts files on the first run (cached after): print progress so it
@@ -517,6 +502,31 @@ def main() -> None:
     ev, counts = build_events(sig, prices, cik_to_ticker, shares_fn, iwm, status_fn=status_fn)
     print("[insider] signal funnel: " + ", ".join(f"{k} {v:,}" for k, v in counts.items() if not k.startswith("_"))
           + f", tested {len(ev):,}")
+    return {"ev": ev, "counts": counts, "prices": prices, "iwm": iwm, "qqq": qqq, "sig": sig, "buys": buys,
+            "cik_to_ticker": cik_to_ticker, "filings": filings}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--window", type=int, default=30)
+    ap.add_argument("--min-insiders", type=int, default=2)
+    ap.add_argument("--min-value", type=float, default=100_000)
+    ap.add_argument("--cooldown", type=int, default=90)
+    ap.add_argument("--holdout", action="store_true", help="ONE TIME: run the 2018+ holdout and print the verdict")
+    ap.add_argument("--force", action="store_true", help="rerun the holdout anyway (the result is no longer clean)")
+    ap.add_argument("--report-only", action="store_true",
+                    help="reprint the report from cached data: no re-download of prices that are already cached "
+                         "(only missing ones are retried). Same settings as an earlier run are never a new variant.")
+    a = ap.parse_args()
+    if not os.environ.get("SEC_USER_AGENT"):
+        raise SystemExit('Set SEC_USER_AGENT first:  $env:SEC_USER_AGENT = "bread-quant YOUR-EMAIL-HERE"')
+    if a.holdout and a.report_only:
+        raise SystemExit("--report-only is for the in-sample report. The holdout is run once, fresh.")
+    if a.holdout and LOCK.exists() and not a.force:
+        raise SystemExit(f"The holdout was already run ({LOCK.read_text().strip()}). It's touched exactly once.")
+
+    P = prepare(a.window, a.min_insiders, a.min_value, a.cooldown, a.report_only)
+    ev, counts, prices, qqq = P["ev"], P["counts"], P["prices"], P["qqq"]
     unt = counts["_untestable"]
     untestable = len(unt)
 

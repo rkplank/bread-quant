@@ -271,6 +271,40 @@ produced any number**. The four pass conditions and the 2018+ holdout are unchan
 - The variants log gets a `booking` column (earlier rows: `flat-30`). Rebooking is not a new signal variant, but the
   change itself is a degree of freedom, which is why it is logged here.
 
+## 2026-12-15 (late night): untestable sample priced from Tiingo — pre-registered BEFORE any Tiingo price is pulled
+
+The user declined paid survivorship-free data. Free route: price a random sample of the untestable signals from
+Tiingo's free tier (50 requests/hour, 500 unique symbols/month) and combine it with the testable names.
+`insider_untestable.py`. In-sample (2006-17) now; the 2018+ holdout gets the identical procedure next month, once,
+after the symbol quota resets. The filing-history dating above stays as a cross-check (and supplies merger flags).
+
+- **Sample:** 450 of the in-sample untestable signals with a completed 63-day window, stratified by signal year with
+  proportional allocation (largest remainder), seed **20261215**, numpy `default_rng`, drawn once and saved to
+  `results/insider_untestable_sample.csv` (the script refuses to redraw). The saved order is shuffled; the first 10
+  matched symbols are the smoke test.
+- **Smoke test bar:** at least 6 of the first 10 fetched symbols return prices that pass the identity check below.
+  Below that, stop and move to the fallback (QuantConnect cloud, free, no export).
+- **Symbol matching:** the Form 4 issuer trading symbol must appear in Tiingo's `supported_tickers` as a USD stock
+  whose start/end dates cover the signal date (7 days of slack). Two covering listings = ambiguous, unpriced.
+- **Identity check:** Tiingo's raw close within 5 days of the insiders' last trade must be within 2/3x to 1.5x of the
+  insiders' value-weighted Form 4 price. Otherwise unpriced (a reused ticker or wrong company).
+- **Universe screen (same as testable names):** close > $2 and 20-day dollar volume > $250k on the signal date;
+  market cap $50M-$2B where SEC shares are known. Where shares are unknown the cap screen is skipped and counted,
+  not dropped (dropping would bring back the survivorship this is meant to remove).
+- **Outcome:** same entry (next open after the filing), 63-session exit, costs and IWM benchmark as the main test,
+  split- and dividend-adjusted prices. **If prices stop inside the hold, book the last close** (not -30%).
+- **Combined estimate:** testable mean and sampled-untestable mean, weighted by each group's estimated size in the
+  screened universe: testable n; untestable N x (share of the priced sample that passes the screen). The raw 19/81
+  weighting is printed too. t = combined mean / bootstrap SE (2,000 draws, same seed; testable names resampled by
+  calendar month, the sample within year strata); 95% interval printed.
+- **Pass (unchanged thresholds):** combined mean 63-day abnormal > 2% and t > 2. The sampled-untestable mean is
+  printed against the breakeven it needs.
+- **Inconclusive if** more than 20% of the sample can't be priced.
+- **Sensitivities (printed, not the reading):** unpriced sample names at -30% abnormal; names whose prices stopped
+  without merger documents at -100%.
+- Not covered by the sample: the positive-years and portfolio conditions of the holdout verdict. They need a rule for
+  the holdout before it runs (to be logged here then).
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.
