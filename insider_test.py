@@ -406,9 +406,21 @@ def main() -> None:
                          retry_missing=a.report_only)
     iwm, qqq = prices.pop("IWM"), prices.pop("QQQ")
 
+    # Shares come from ~3,000 SEC companyfacts files on the first run (cached after): print progress so it
+    # doesn't look frozen. The total is an upper bound (names failing the price/liquidity screen are never asked).
+    priced = {int(c) for c in sig["issuer_cik"].unique() if cik_to_ticker.get(int(c)) in prices}
+    seen: dict[int, pd.DataFrame | None] = {}
+
     def shares_fn(cik, when):
+        if cik not in seen:
+            try:
+                seen[cik] = shares_history(cik)
+            except Exception:
+                seen[cik] = None
+            if len(seen) % 250 == 0:
+                print(f"[shares] {len(seen):,}/{len(priced):,} companies' share counts loaded")
         try:
-            return shares_at(shares_history(cik), when)
+            return shares_at(seen[cik], when)
         except Exception:
             return float("nan")
 
