@@ -213,6 +213,24 @@ Spec from the pricing thread (user approved the direction). My implementation ch
 - Separate later tests, not this one: LLM reading of surrounding filings, regime conditioning, congressional-leader
   overlay (45-day disclosure lag).
 
+## 2026-12-15 (late night): insider test reporting additions, made before any results were seen
+
+Added while the first in-sample run was still downloading; nobody had seen a number. **The pre-registered verdict rule
+is unchanged** (untestable signals still count at -30%; same four pass conditions). These are disclosure and plumbing:
+
+- **Untestable share:** the report prints, per period and per signal year, how many completed 63-day events are
+  untestable (no ticker or no Yahoo prices) and booked at the flat -30%.
+- **Breakeven line:** the average raw 63-day return (before 0.5% costs each way) the untestable signals would need for
+  the 63-day pass test (mean abnormal > 2% AND monthly t > 2) to clear, with testable names as measured; also the
+  breakeven for each half alone. Why: many 2006-2017 small caps vanished through takeovers at a premium, not
+  bankruptcy, so the -30% assumption could decide the verdict by itself. Breakeven below -30% = passes regardless;
+  far above a realistic takeover/bankruptcy mix = fails regardless; in between = the assumption decides, say so.
+- **Transient Yahoo failures:** yfinance answered "possibly delisted" for live tickers (AAON, ABR, ACM). Empty answers
+  are now retried twice in small batches before a name counts as untestable (all price loads, not just this test).
+- **`--report-only`:** reprints the in-sample report from the cache (prices of any age, names Yahoo refused earlier
+  asked again). A run with the same settings as an earlier one is never logged as a new variant (any mode); the
+  variant count is the number of distinct settings.
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.

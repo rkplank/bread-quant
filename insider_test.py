@@ -8,6 +8,7 @@ Costs 0.5% each way under $300M cap, 0.25% otherwise. Abnormal return = stock mi
 Tune on signals filed 2006-2017 (every run is logged as a variant). The 2018+ holdout runs exactly once:
     python insider_test.py                    # in-sample, spec settings (first run downloads ~3 GB from SEC)
     python insider_test.py --min-value 250000 # an in-sample variant (logged, counted)
+    python insider_test.py --report-only      # reprint from cache (no price re-download, no new variant row)
     python insider_test.py --holdout          # ONE TIME: the verdict. Writes results/insider_holdout.lock
 
 Needs SEC_USER_AGENT (same as the radar). Yahoo lacks most delisted names: signals with no price data count IN the
@@ -251,6 +252,77 @@ def mark(pos: dict, prices: dict, d) -> float:
     return float(px["Close"].iloc[k] / px["Open"].iloc[i0] - 1) - pos["cost"]
 
 
+# ---------------------------------------------------------------- untestable disclosure (report only)
+
+def untestable_share(ev: pd.DataFrame, hold: int = PRIMARY) -> pd.DataFrame:
+    """Per signal year: completed events, how many are untestable, and the share."""
+    e = ev.dropna(subset=[f"abn_{hold}"])
+    if e.empty:
+        return pd.DataFrame(columns=["events", "untestable", "share"])
+    g = e.groupby(e["signal"].dt.year)["untestable"].agg(events="size", untestable="sum")
+    g["untestable"] = g["untestable"].astype(int)
+    g["share"] = g["untestable"] / g["events"]
+    return g
+
+
+def with_untestable_return(ev: pd.DataFrame, x: float, hold: int = PRIMARY) -> pd.DataFrame:
+    """Copy of ev with every untestable signal re-booked at raw return x (before costs) instead of -30%.
+    Benchmark and costs are unchanged: abn = (x - 2*cost) - (old ret - old abn)."""
+    e = ev.copy()
+    u = e["untestable"].astype(bool) & e[f"abn_{hold}"].notna()
+    bench = e.loc[u, f"ret_{hold}"] - e.loc[u, f"abn_{hold}"]
+    net = x - 2 * e.loc[u, "cost"]
+    e.loc[u, f"ret_{hold}"] = net
+    e.loc[u, f"abn_{hold}"] = net - bench
+    return e
+
+
+def breakeven(ev: pd.DataFrame, hold: int = PRIMARY, lo: float = -1.0, hi: float = 3.0,
+              step: float = 0.0025) -> dict:
+    """Smallest raw return (before costs) the untestable signals would all need for the 63-day pass test
+    (mean abnormal > 2% AND monthly t > 2) to clear, with testable names as measured. Also the return needed
+    for the mean test alone (closed form) and for t alone. NaN = not reached within [lo, hi] (or no untestables).
+    Disclosure only: the verdict still books them at -30%."""
+    e = ev.dropna(subset=[f"abn_{hold}"])
+    u = e["untestable"].astype(bool)
+    out = {"n": len(e), "n_untestable": int(u.sum()), "mean_only": np.nan, "t_only": np.nan, "both": np.nan}
+    if not u.any():
+        return out
+    tst_sum = float(e.loc[~u, f"abn_{hold}"].sum())
+    bench = e.loc[u, f"ret_{hold}"] - e.loc[u, f"abn_{hold}"]
+    # mean > 2%:  (tst_sum + sum(x - 2c - b)) / n > 0.02
+    out["mean_only"] = float((0.02 * len(e) - tst_sum + (2 * e.loc[u, "cost"] + bench).sum()) / u.sum())
+    for x in np.arange(lo, hi + step / 2, step):
+        st = stats(with_untestable_return(e, float(x), hold), hold)
+        t_ok = (st.get("t_month") or 0) > 2
+        if t_ok and np.isnan(out["t_only"]):
+            out["t_only"] = float(x)
+        if t_ok and st["mean_abn"] > 0.02:
+            out["both"] = float(x)
+            break
+    return out
+
+
+def print_untestable(sel: pd.DataFrame) -> dict:
+    """Untestable share by year, then the breakeven line. Report-only (added before results were seen)."""
+    tab = untestable_share(sel)
+    if tab.empty:
+        return {}
+    tot_u, tot_n = int(tab["untestable"].sum()), int(tab["events"].sum())
+    print(f"Untestable signals (no ticker / no Yahoo prices; booked at -30%): {tot_u:,} of {tot_n:,} completed "
+          f"63-day events = {tot_u / tot_n:.0%}")
+    print("  by year: " + ", ".join(f"{r.Index} {r.share:.0%} ({int(r.untestable)}/{int(r.events)})" for r in tab.itertuples()))
+    be = breakeven(sel)
+    f = lambda v: "not reached up to +300%" if np.isnan(v) else f"{v:+.1%}"
+    print(f"BREAKEVEN (disclosure only, verdict still uses -30%): the {be['n_untestable']:,} untestable signals would "
+          f"need an average raw 63-day return of {f(be['both'])} (before 0.5% costs each way) for the pass test "
+          f"(mean > 2% AND t > 2) to clear. Mean test alone: {f(be['mean_only'])}; t test alone: {f(be['t_only'])}.")
+    print("  Read it: below -30% means the test clears even if the vanished names did worse than assumed; well above "
+          "what a realistic mix could return (takeovers ~+20-40%, bankruptcies ~-100%) means it fails whatever they "
+          "did. In between, the -30% assumption is what decides the verdict.")
+    return be
+
+
 # ---------------------------------------------------------------- report
 
 def fmt(st: dict) -> str:
@@ -279,6 +351,7 @@ def report(ev: pd.DataFrame, counts: dict, prices, qqq, start, end, tag: str) ->
         res["testable_only"] = st
         print(f"Testable names only ({int(sel['untestable'].sum()):,} untestable signals left OUT; flatters the result):")
         print(fmt(st))
+        res["breakeven"] = print_untestable(sel)
         print("Below: untestable signals counted IN at -30% (this is what the verdict uses).")
     for h in HOLDS:
         st = stats(sel, h) if len(sel) else {"n": 0}
@@ -302,9 +375,14 @@ def main() -> None:
     ap.add_argument("--cooldown", type=int, default=90)
     ap.add_argument("--holdout", action="store_true", help="ONE TIME: run the 2018+ holdout and print the verdict")
     ap.add_argument("--force", action="store_true", help="rerun the holdout anyway (the result is no longer clean)")
+    ap.add_argument("--report-only", action="store_true",
+                    help="reprint the report from cached data: no re-download of prices that are already cached "
+                         "(only missing ones are retried). Same settings as an earlier run are never a new variant.")
     a = ap.parse_args()
     if not os.environ.get("SEC_USER_AGENT"):
         raise SystemExit('Set SEC_USER_AGENT first:  $env:SEC_USER_AGENT = "bread-quant YOUR-EMAIL-HERE"')
+    if a.holdout and a.report_only:
+        raise SystemExit("--report-only is for the in-sample report. The holdout is run once, fresh.")
     if a.holdout and LOCK.exists() and not a.force:
         raise SystemExit(f"The holdout was already run ({LOCK.read_text().strip()}). It's touched exactly once.")
 
@@ -322,7 +400,10 @@ def main() -> None:
         cik_to_ticker.setdefault(int(c), t)
     tickers = sorted({cik_to_ticker[int(c)] for c in sig["issuer_cik"].unique() if int(c) in cik_to_ticker})
     print(f"[insider] {len(tickers):,} still-listed companies to price (delisted ones can't be priced from Yahoo)")
-    prices = load_prices(tickers + ["IWM", "QQQ"], start="2005-06-01")
+    # Report-only: cached prices are used at any age (in-sample holds end in 2018) and names Yahoo refused earlier
+    # are asked for again. Either way, empty answers get two retries before a name counts as untestable.
+    prices = load_prices(tickers + ["IWM", "QQQ"], start="2005-06-01", any_age=a.report_only,
+                         retry_missing=a.report_only)
     iwm, qqq = prices.pop("IWM"), prices.pop("QQQ")
 
     def shares_fn(cik, when):
@@ -346,8 +427,15 @@ def main() -> None:
                              "n": st.get("n"), "mean_abn_63": st.get("mean_abn"), "t_month": st.get("t_month"),
                              "pos_years": st.get("pos_years"), "pf_total": res["pf"].get("total"),
                              "qqq_total": res["pf"].get("qqq_total")}])
-        row.to_csv(VARIANTS, mode="a", header=not VARIANTS.exists(), index=False)
-        n_var = len(pd.read_csv(VARIANTS))
+        keys = ["window", "min_insiders", "min_value", "cooldown"]
+        prior = pd.read_csv(VARIANTS) if VARIANTS.exists() else pd.DataFrame(columns=row.columns)
+        same = prior[np.isclose(prior[keys].astype(float), row[keys].astype(float).values).all(axis=1)] \
+            if len(prior) else prior
+        if len(same):
+            print(f"\nSame settings as an earlier run ({same['run_at'].iloc[0]}): not logged as a new variant.")
+        else:
+            row.to_csv(VARIANTS, mode="a", header=not VARIANTS.exists(), index=False)
+        n_var = len(pd.read_csv(VARIANTS).drop_duplicates(keys))
         print(f"\nVariants tried so far (in-sample): {n_var}. The holdout (--holdout) runs once, on the settings you pass.")
         print(f"Untestable signals (delisted / no Yahoo data): {untestable:,} of {counts['signals']:,}, counted IN the "
               "stats at -30% (they skip the price/size screen, which can only make this stricter).")
@@ -359,7 +447,8 @@ def main() -> None:
     print(f"\nPass test both ways (63-day mean abnormal / t): untestable IN at -30% "
           f"{st.get('mean_abn', float('nan')):+.2%} / {st.get('t_month', float('nan')):.2f}  |  testable only "
           f"{t_only.get('mean_abn', float('nan')):+.2%} / {t_only.get('t_month', float('nan')):.2f}. Verdict uses the first.")
-    n_var = len(pd.read_csv(VARIANTS)) if VARIANTS.exists() else 0
+    n_var = len(pd.read_csv(VARIANTS).drop_duplicates(["window", "min_insiders", "min_value", "cooldown"])) \
+        if VARIANTS.exists() else 0
     print(f"\nVariants tried in-sample before this holdout: {n_var}")
     print("=== Pre-registered verdict (holdout, all required) ===")
     checks = verdict(st, pf)

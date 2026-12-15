@@ -6,7 +6,8 @@ import pandas as pd
 import pytest
 
 from bread.insiders import parse_quarter, quarters, shares_at
-from insider_test import build_events, find_signals, outcome, portfolio, stats, verdict
+from insider_test import (breakeven, build_events, find_signals, outcome, portfolio, stats, untestable_share, verdict,
+                          with_untestable_return)
 
 
 def _buys(rows):
@@ -152,3 +153,79 @@ def test_shares_at_and_quarters():
     from datetime import date
     q = quarters(today=date(2026, 12, 15))
     assert q[0] == "2006q1" and q[-1] == "2026q3"
+
+
+def _mixed_events(n_test=400, n_unt=200, mu=0.03, seed=1):
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2008-01-01", "2016-12-31")
+    sig = pd.to_datetime(rng.choice(days, n_test + n_unt))
+    unt = np.r_[np.zeros(n_test, bool), np.ones(n_unt, bool)]
+    abn = np.where(unt, -0.31, rng.normal(mu, 0.15, n_test + n_unt))
+    return pd.DataFrame({"signal": sig, "untestable": unt, "cost": 0.005, "abn_63": abn, "ret_63": abn,
+                         "gone_63": unt})                       # flat benchmark: ret == abn
+
+
+def test_untestable_share_by_year():
+    ev = _mixed_events()
+    tab = untestable_share(ev)
+    assert tab["events"].sum() == 600 and tab["untestable"].sum() == 200
+    assert ((tab["share"] > 0) & (tab["share"] < 1)).all()
+
+
+def test_rebook_and_breakeven_clear_the_pass_test_exactly():
+    ev = _mixed_events()
+    e0 = with_untestable_return(ev, -0.30)
+    assert e0["abn_63"].tolist() == pytest.approx(ev["abn_63"].tolist())    # -30% rebook reproduces the verdict input
+    be = breakeven(ev)
+    assert be["n_untestable"] == 200
+    # mean-only breakeven puts the overall mean at exactly 2%
+    assert stats(with_untestable_return(ev, be["mean_only"]), 63)["mean_abn"] == pytest.approx(0.02)
+    x = be["both"]
+    assert np.isfinite(x) and x >= be["mean_only"] - 1e-9
+    passing = stats(with_untestable_return(ev, x), 63)
+    assert passing["mean_abn"] > 0.02 and passing["t_month"] > 2
+    below = stats(with_untestable_return(ev, x - 0.0025), 63)
+    assert not (below["mean_abn"] > 0.02 and below["t_month"] > 2)
+    # verdict input is untouched: breakeven works on a copy
+    assert (ev.loc[ev["untestable"], "abn_63"] == -0.31).all()
+
+
+def test_breakeven_with_no_untestables_is_nan():
+    be = breakeven(_mixed_events(n_unt=0))
+    assert be["n_untestable"] == 0 and np.isnan(be["both"]) and np.isnan(be["mean_only"])
+
+
+def test_load_prices_retries_empty_answers(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    import bread.data as data
+
+    monkeypatch.setattr(data, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    idx = pd.bdate_range("2020-01-01", periods=5)
+    calls = []
+
+    def download(names, **kw):
+        calls.append(list(names))
+        frames = {}
+        for t in names:
+            ok = not (t == "AAON" and len(calls) == 1)                # transient "possibly delisted" on the first ask
+            ok = ok and t != "DEAD"
+            v = 1.0 if ok else np.nan
+            frames[t] = pd.DataFrame({c: v for c in data.FIELDS}, index=idx)
+        return pd.concat(frames, axis=1)
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=download))
+    out = data.load_prices(["AAON", "ABR", "DEAD"], start="2020-01-01")
+    assert set(out) == {"AAON", "ABR"}
+    assert calls == [["AAON", "ABR", "DEAD"], ["AAON", "DEAD"], ["DEAD"]]
+    meta = data._load_meta()
+    assert "DEAD" in meta["_missing"] and "AAON" not in meta["_missing"]
+    # report-only style: cached files of any age are reused, the refused name is asked for again
+    import os
+    for t in ("AAON", "ABR"):                                       # cache files from last week
+        os.utime(data._cache_path(t), (0, 1_700_000_000))
+    calls.clear()
+    out = data.load_prices(["AAON", "ABR", "DEAD"], start="2020-01-01", any_age=True, retry_missing=True)
+    assert calls[0] == ["DEAD"] and set(out) == {"AAON", "ABR"}
