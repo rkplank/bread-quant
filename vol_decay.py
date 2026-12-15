@@ -35,11 +35,14 @@ from __future__ import annotations
 
 import argparse
 import os
+import warnings
 
 import numpy as np
 import pandas as pd
 
 from vol_radar import FLAGS, SPLIT, fit_dist, forward_range, panels, universe_for
+
+warnings.filterwarnings("ignore", "divide by zero encountered in log", RuntimeWarning)  # zero-range days -> dropped
 
 K = 15                 # days after the shock modelled (live paths need up to day 5 + 10)
 COOLDOWN = 10          # an event needs no other shock in the prior COOLDOWN sessions
