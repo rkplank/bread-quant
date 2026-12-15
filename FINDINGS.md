@@ -152,6 +152,27 @@ The live run showed 5-day expected ranges of 2,000-30,000%. Cause: a few extreme
 or rows where the error model hit its floor) inside the mean's correction factor. Fix: trim the top and bottom 0.1% of
 standardized errors before averaging. Quantiles, the 80% band and the ranking are unaffected; normal-case means move <0.1%.
 
+## 2026-12-15 (evening): pivot. The radar becomes a risk-and-pricing engine, not a nightly watchlist
+
+Why: the user said plainly that he doesn't believe he has a direction edge and that his past returns were luck. The
+evidence agrees. The radar's selling point as a watchlist is thin: it puts 78% of its top names in the day's top 10%
+of movers vs 68% for a plain recent-range (ATR%) sort, about 10 points, and most of that gap is the earnings calendar.
+And it selects exactly the attention stocks where retail traders lose on average (entry above). A better list of
+big movers doesn't help someone without a direction edge trade them.
+
+What the radar is for now:
+1. **Pricing:** compare its calibrated range forecasts with the options market's implied move. Buy the move where the
+   radar is reliably above implied, sell it where it's reliably below. Paper only until it passes a pre-registered
+   test over 60-100 events (data: the nightly `--log-iv 100` run, iv_log.csv and iv_earn_log.csv).
+2. **Risk:** a view of his own holdings across both accounts: volatility-based sizing, concentration, loss harvesting,
+   long-term-gain timing and wash sales.
+
+Dropped as products: the nightly watchlist, the 4:15 / 9:36 / OTOCO hand-trading routine and the day-one strategy
+doc. Nothing is removed from the repo yet. The nightly radar run continues because the pricing test grows on it.
+
+He explicitly rejected "buy the index and stop building" as an end state. Building continues, but every line of work
+gets a written kill-or-pivot rule before it starts, in the same pre-registered style as the tests above.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
