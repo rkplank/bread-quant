@@ -126,7 +126,12 @@ failed out of sample. Direction is the user's job, and `direction.py` measures w
   (survivorship fix; `pit1500` adds today's 400/600 members, which have no free history).
 - `python vol_radar.py --log-iv 100`: same list, plus options-implied vol (ATM IV, weekly straddle as
   % of price) for the top 100 names appended to `tracker/iv_log.csv`. Run it nightly; after 4-6 weeks
-  we can test whether IV adds to the radar. Commit the CSV now and then so it isn't lost.
+  we can test whether IV adds to the radar. Commit the CSV now and then so it isn't lost. Since Dec 15 it also
+  logs names reporting within 10 sessions that aren't in the top 100 to `tracker/iv_earn_log.csv` (pre-earnings
+  implied moves, with report date and timing), kept separate so the straddle test's population doesn't change.
+- `python catalyst_test.py` and `python catalyst_test.py --universe pit500`: pre-registered test of four radar
+  refinements (earnings timing, each stock's own earnings history, peer reports, a market-regime anchor) plus a
+  holiday check. Changes nothing live; rules are in FINDINGS 2026-12-15 and must pass on both universes.
 - `python vol_radar.py` now shows each forecast as an average plus an 80% band (`range_80%`, `5d_80%`): 8 in 10
   such names land inside it. Until Dec 14 it showed a median-type number (exp of the log forecast), which is about
   10-15% below the average range; the ranking is unchanged. `--test` adds a calibration table per horizon.
@@ -208,7 +213,9 @@ vol_radar.py         evening expected-movers list + its out-of-sample test
 vol_decay.py         how fast post-shock volatility fades (test + live paths)
 straddle_paper.py    paper straddle overlay on the radar's names (data only)
 radar_ml.py          LightGBM challenger to the radar's HAR model
-bread/iv.py          nightly implied-vol log (tracker/iv_log.csv)
+catalyst_test.py     pre-registered test: earnings timing/history, peer reports, regime anchor, holidays
+bread/iv.py          nightly implied-vol log (tracker/iv_log.csv, iv_earn_log.csv)
+bread/sectors.py     GICS sector / sub-industry for today's S&P 1500 (peer groups)
 bread/orb.py         ORB rules
 bread/universe.py    S&P 1500 universe loader + point-in-time S&P 500 membership
 scout_check.py       live levels, stops and sizing for scout ideas
