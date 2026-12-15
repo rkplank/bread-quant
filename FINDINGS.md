@@ -146,6 +146,12 @@ precisely at the trap. So:
 
 2026-12-15 SENS year-end guidance claim. Claim: Goodnow releases guidance unannounced at year end. Record: Senseonics' preliminary Q4 revenue and guidance releases came Jan 5 2017, Jan 2 2024, Jan 8 2025, Jan 12 2026, all early January ahead of JPM healthcare week and none in December. The 2027 guide was pre-announced on the Q3 call (CFO: 'beginning of 2027', 'certainly a $100M company'). Price reactions were mixed: +42% after hours Jan 2025 (Eversense 365 launch news), -5% Jan 2026. Verdict: FAILED as a reason to hold to Dec 31. Nothing in the record lands in December, and the headline number is already public.
 
+## 2026-12-15 (evening): bug fix, forecast mean
+
+The live run showed 5-day expected ranges of 2,000-30,000%. Cause: a few extreme standardized errors (bad price rows,
+or rows where the error model hit its floor) inside the mean's correction factor. Fix: trim the top and bottom 0.1% of
+standardized errors before averaging. Quantiles, the 80% band and the ranking are unaffected; normal-case means move <0.1%.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index

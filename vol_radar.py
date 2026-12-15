@@ -176,6 +176,10 @@ class Dist:
         self.beta, self.keys, self.gamma = beta, keys, gamma
         self.zq = {q: float(np.quantile(z, q)) for q in QUANTS}
         zz = z[np.isfinite(z)]
+        # Trim the 0.1% extremes: a handful of bad price rows (or rows where s hit its floor) give z of 50+, and
+        # exp(s * z) then blows the mean up to thousands of percent (seen live Dec 15, 5-day column).
+        lo, hi = np.quantile(zz, [0.001, 0.999])
+        zz = np.clip(zz, lo, hi)
         self.mean_factor = np.array([np.mean(np.exp(s * zz)) for s in Z_GRID])   # E[exp(s z)] by s
 
     def mu(self, p, eligible, extras=None) -> pd.DataFrame:
