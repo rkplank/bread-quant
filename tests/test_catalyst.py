@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 import pandas as pd
 
 from bread.sectors import parse_gics_table
@@ -138,3 +139,25 @@ def test_rules_do_not_pass_on_data_without_the_effects():
     res = run(p, eligible, ev, group, top=25, universe="null")
     v = verdicts(res, "null")
     assert not v["H1 timing"] and not v["H2 own history"] and not v["H3 peers"]
+
+
+def test_next_report_history_and_live_extras():
+    from catalyst_test import build_features, live_extras, next_report_history
+    prices, ev, group = _simulated_market(n=60)
+    p = panels(prices)
+    eligible = (p["dollar_vol"] >= 20e6) & (p["close"] >= 5)
+    F = build_features(p, eligible, ev, pd.Series(dtype=object))
+    hist = next_report_history(ev, F)
+    # stocks with bigger planted earnings multipliers get a bigger history term
+    assert hist.notna().all() and hist.std() > 0.1
+    last = p["close"].index[-1]
+    cols = p["close"].columns
+    window = pd.Series(False, index=cols)
+    window[cols[:3]] = True
+    when = pd.Series("", index=cols)
+    when[cols[0]] = "BMO"
+    ex = live_extras(F, p, 1, last, window, when, hist)
+    assert bool(ex["earn_bmo"].at[last, cols[0]]) and not bool(ex["earn_amc"].at[last, cols[0]])
+    assert bool(ex["earn_amc"].at[last, cols[1]]) and bool(ex["earn_amc"].at[last, cols[2]])
+    assert ex["earn_hist"].at[last, cols[1]] == pytest.approx(hist[cols[1]])
+    assert set(ex) == {"earn_bmo", "earn_amc", "earn_mkt", "earn_mkt_prev", "earn_hist", "shock_d1", "shock_d23"}
