@@ -201,6 +201,14 @@ Spec from the pricing thread (user approved the direction). My implementation ch
   averages, because overlapping holds make per-event t too optimistic); positive in >= 60% of signal years (years with
   10+ events); and an equal-weight portfolio with at most 10 positions (each new event gets 1/10 of current equity if
   a slot is free, else skipped) beats QQQ buy-and-hold after costs over the holdout.
+- **Spec clarification (same night, before any data was pulled; pricing-thread review):** untestable signals (no
+  ticker or no Yahoo prices, mostly delisted since) count IN the pass statistics at -30% minus 0.5% costs each way,
+  against IWM over the window they would have had. They also sit in the portfolio as -30% positions. Leaving them out
+  flatters exactly the micro caps this test is about. The report shows both versions; the verdict uses the one that
+  includes them. (They skip the price/size screen, which can only make the test stricter.)
+- **Known limitation:** the pre-XBRL share count uses the earliest figure filed within 3 years AFTER the signal. That's
+  mild lookahead, and firms that died before filing XBRL silently drop out of the cap screen, so the 2006-2010 part of
+  the tuning window carries some survivorship bias. The 2018+ holdout isn't affected (XBRL covers it).
 - **Kill rule:** fail -> this line of work stops. No re-tuning on the holdout.
 - Separate later tests, not this one: LLM reading of surrounding filings, regime conditioning, congressional-leader
   overlay (45-day disclosure lag).

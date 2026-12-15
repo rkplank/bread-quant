@@ -10,8 +10,8 @@ Tune on signals filed 2006-2017 (every run is logged as a variant). The 2018+ ho
     python insider_test.py --min-value 250000 # an in-sample variant (logged, counted)
     python insider_test.py --holdout          # ONE TIME: the verdict. Writes results/insider_holdout.lock
 
-Needs SEC_USER_AGENT (same as the radar). Yahoo lacks most delisted names: signals with no price data are counted,
-and a name whose prices stop mid-hold is booked at -30% (spec).
+Needs SEC_USER_AGENT (same as the radar). Yahoo lacks most delisted names: signals with no price data count IN the
+pass statistics at -30% (spec clarification), and a name whose prices stop mid-hold is booked at -30% (spec).
 """
 from __future__ import annotations
 
@@ -99,6 +99,28 @@ def outcome(px: pd.DataFrame, bench: pd.DataFrame, signal: pd.Timestamp, hold: i
     return {"gone": gone, "entry": entry_day, "exit": exit_day, "ret": net, "bench": b_ret, "abn": net - b_ret}
 
 
+def untestable_row(sig_row, bench: pd.DataFrame) -> dict:
+    """A signal we can't price (no ticker / no Yahoo data, mostly delisted since) counts IN the pass statistic
+    at -30% minus small-cap costs, measured against IWM over the window it would have had (spec clarification)."""
+    cost = 0.005
+    row = {"ticker": None, "issuer_cik": int(sig_row.issuer_cik), "signal": sig_row.signal, "cap": np.nan,
+           "cost": cost, "n_insiders": sig_row.n_insiders, "value": sig_row.value, "untestable": True}
+    j0 = int(bench.index.searchsorted(sig_row.signal, side="right"))
+    for h in HOLDS:
+        jx = j0 + h - 1
+        if jx >= len(bench):
+            row.update({f"abn_{h}": np.nan, f"ret_{h}": np.nan, f"gone_{h}": False})
+            if h == PRIMARY:
+                row["entry"] = row["exit"] = pd.NaT
+            continue
+        r = DELIST_RET - 2 * cost
+        b = float(bench["Close"].iloc[jx] / bench["Open"].iloc[j0] - 1)
+        row.update({f"abn_{h}": r - b, f"ret_{h}": r, f"gone_{h}": True})
+        if h == PRIMARY:
+            row["entry"], row["exit"] = bench.index[j0], bench.index[jx]
+    return row
+
+
 def screen(px: pd.DataFrame, signal: pd.Timestamp) -> tuple[float, float] | None:
     """Close and 20-day average dollar volume on the last session on or before the signal date."""
     k = int(px.index.searchsorted(signal, side="right")) - 1
@@ -121,11 +143,13 @@ def build_events(sig: pd.DataFrame, prices: dict, tickers: dict, shares_fn, benc
         if t is None:
             counts["no_ticker"] += 1
             untestable.append(s.signal)
+            rows.append(untestable_row(s, bench))
             continue
         px = prices.get(t)
         if px is None or px.empty or px.index[0] > s.signal or px.index[-1] < s.signal - pd.Timedelta(days=7):
             counts["no_prices"] += 1
             untestable.append(s.signal)
+            rows.append(untestable_row(s, bench))
             continue
         sc = screen(px, s.signal)
         if sc is None or sc[0] <= min_price or sc[1] <= min_dollar_vol:
@@ -141,7 +165,7 @@ def build_events(sig: pd.DataFrame, prices: dict, tickers: dict, shares_fn, benc
             continue
         cost = cost_for(cap)
         row = {"ticker": t, "issuer_cik": int(s.issuer_cik), "signal": s.signal, "cap": cap, "cost": cost,
-               "n_insiders": s.n_insiders, "value": s.value}
+               "n_insiders": s.n_insiders, "value": s.value, "untestable": False}
         for h in HOLDS:
             o = outcome(px, bench, s.signal, h, cost, data_end)
             if o is None:
@@ -217,9 +241,9 @@ def portfolio(ev: pd.DataFrame, prices: dict, qqq: pd.DataFrame, start, end, slo
 
 def mark(pos: dict, prices: dict, d) -> float:
     """Open position's return so far (net of entry cost), at the close of day d."""
-    px = prices.get(pos["ticker"])
+    px = prices.get(pos["ticker"]) if pos["ticker"] is not None else None
     if px is None:
-        return 0.0
+        return -pos["cost"]
     k = int(px.index.searchsorted(d, side="right")) - 1
     i0 = int(px.index.searchsorted(pos["entry"]))
     if k < i0 or i0 >= len(px):
@@ -245,9 +269,17 @@ def verdict(st: dict, pf: dict) -> list[tuple[str, bool]]:
 
 
 def report(ev: pd.DataFrame, counts: dict, prices, qqq, start, end, tag: str) -> dict:
+    """Pass statistics INCLUDE untestable signals at -30% (spec clarification). Testable-only is shown alongside."""
     sel = ev[(ev["signal"] >= start) & (ev["signal"] < end)] if len(ev) else ev
     print(f"\n=== {tag}: signals filed {start.date()} to {(end - pd.Timedelta(days=1)).date()} ===")
     res = {}
+    if len(sel):
+        tst = sel[~sel["untestable"].astype(bool)]
+        st = stats(tst, PRIMARY)
+        res["testable_only"] = st
+        print(f"Testable names only ({int(sel['untestable'].sum()):,} untestable signals left OUT; flatters the result):")
+        print(fmt(st))
+        print("Below: untestable signals counted IN at -30% (this is what the verdict uses).")
     for h in HOLDS:
         st = stats(sel, h) if len(sel) else {"n": 0}
         res[h] = st
@@ -317,18 +349,16 @@ def main() -> None:
         row.to_csv(VARIANTS, mode="a", header=not VARIANTS.exists(), index=False)
         n_var = len(pd.read_csv(VARIANTS))
         print(f"\nVariants tried so far (in-sample): {n_var}. The holdout (--holdout) runs once, on the settings you pass.")
-        print(f"Untestable signals (delisted / no Yahoo data): {untestable:,} of {counts['signals']:,}.")
+        print(f"Untestable signals (delisted / no Yahoo data): {untestable:,} of {counts['signals']:,}, counted IN the "
+              "stats at -30% (they skip the price/size screen, which can only make this stricter).")
         return
 
     res = report(ev, counts, prices, qqq, SPLIT, qqq.index[-1] + pd.Timedelta(days=1), "HOLDOUT (one time)")
     st, pf = res[PRIMARY], res["pf"]
-    sel = ev[(ev["signal"] >= SPLIT)].dropna(subset=[f"abn_{PRIMARY}"])
-    k = int((unt >= SPLIT).sum())
-    if st.get("n"):
-        bench_mean = float((sel[f"ret_{PRIMARY}"] - sel[f"abn_{PRIMARY}"]).mean())
-        worst = (st["mean_abn"] * st["n"] + (DELIST_RET - 0.01 - bench_mean) * k) / (st["n"] + k)
-        print(f"Worst case (descriptive, not part of the verdict): if the {k:,} untestable holdout signals had all "
-              f"returned -30%, mean abnormal would be {worst:+.2%}.")
+    t_only = res.get("testable_only", {})
+    print(f"\nPass test both ways (63-day mean abnormal / t): untestable IN at -30% "
+          f"{st.get('mean_abn', float('nan')):+.2%} / {st.get('t_month', float('nan')):.2f}  |  testable only "
+          f"{t_only.get('mean_abn', float('nan')):+.2%} / {t_only.get('t_month', float('nan')):.2f}. Verdict uses the first.")
     n_var = len(pd.read_csv(VARIANTS)) if VARIANTS.exists() else 0
     print(f"\nVariants tried in-sample before this holdout: {n_var}")
     print("=== Pre-registered verdict (holdout, all required) ===")

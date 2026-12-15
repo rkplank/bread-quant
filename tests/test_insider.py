@@ -89,8 +89,13 @@ def test_build_events_screens_and_counts():
                         "n_insiders": 2, "value": 2e5})
     shares = {1: 10e6, 2: 50e6, 3: 10e6, 4: 1e9}                # GOOD $110M cap; BIG $11B: too big
     ev, c = build_events(sig, prices, tickers, lambda cik, w: shares.get(cik, np.nan), bench)
-    assert list(ev["ticker"]) == ["GOOD"]
-    assert ev["cost"].iloc[0] == 0.005                           # under $300M
+    tested = ev[~ev["untestable"]]
+    assert list(tested["ticker"]) == ["GOOD"]
+    assert tested["cost"].iloc[0] == 0.005                       # under $300M
+    unt = ev[ev["untestable"]]                                   # no ticker (5) and no prices (6) count IN at -30%
+    assert sorted(unt["issuer_cik"]) == [5, 6]
+    assert unt["ret_63"].tolist() == pytest.approx([-0.31, -0.31])
+    assert unt["abn_63"].tolist() == pytest.approx([-0.31, -0.31])   # flat IWM in this fixture
     assert c["no_ticker"] == 1 and c["no_prices"] == 1 and c["screen_price_liq"] == 2 and c["screen_cap"] == 1
 
 
