@@ -173,6 +173,38 @@ doc. Nothing is removed from the repo yet. The nightly radar run continues becau
 He explicitly rejected "buy the index and stop building" as an end state. Building continues, but every line of work
 gets a written kill-or-pivot rule before it starts, in the same pre-registered style as the tests above.
 
+## 2026-12-15 (night): insider cluster test, pre-registered (spec logged before any data is pulled)
+
+Why: the pivot (above) needs an edge that doesn't depend on the user's direction read. Open-market buying by
+several insiders at once in small companies is one of the better-documented candidates. `insider_test.py` tests it.
+Spec from the pricing thread (user approved the direction). My implementation choices are marked (impl).
+
+- **Data:** SEC Insider Transactions Data Sets (Forms 3/4/5, quarterly bulk files, 2006 Q1 on). Code P open-market
+  purchases (acquired), non-derivative only; amendments dropped. (impl) Any filing where a reporting owner is a 10% owner
+  is excluded entirely (funds often co-file with a director).
+- **Signal:** 2+ distinct officers or directors buying within 30 calendar days, combined >= $100k. (impl) Checked on each
+  filing date using only filings known by then: the 30-day window ends at the latest trade in that day's filings.
+  One event per company per 90 calendar days.
+- **Universe at the signal date:** US common stock, point-in-time market cap $50M-$2B, close > $2, 20-day average
+  dollar volume > $250k. (impl) Shares outstanding = latest SEC XBRL cover-page figure filed on or before the signal
+  date; if none (most pre-2011 small caps), the earliest figure filed within 3 years after. Otherwise dropped, counted.
+- **Entry:** next session's open after the Form 4 filing date (not the trade date). **Exit:** close of the 63rd session
+  (entry day counted). 21 and 126 are reported; the verdict uses 63.
+- **Costs:** 0.5% each way under $300M market cap, 0.25% otherwise.
+- **Benchmarks:** abnormal return = stock return minus IWM over the same open-to-close window. QQQ for the money bar.
+- **Survivorship:** if a name's prices stop mid-hold, book -30%, and report how many. (impl) Signals with no Yahoo
+  price at all (mostly delisted since) can't be tested and are counted. As a descriptive worst case, the report also
+  shows the result if every one of them had returned -30%.
+- **Split:** tune on signals filed 2006-2017. Holdout 2018-2026 is run exactly once (`--holdout` writes a lock file
+  and refuses a second run). Every in-sample variant is logged to `results/insider_variants.csv`; the count is reported.
+- **Pass (holdout, all required):** mean 63-day abnormal return vs IWM > 2% after costs; t > 2 ((impl) on calendar-month
+  averages, because overlapping holds make per-event t too optimistic); positive in >= 60% of signal years (years with
+  10+ events); and an equal-weight portfolio with at most 10 positions (each new event gets 1/10 of current equity if
+  a slot is free, else skipped) beats QQQ buy-and-hold after costs over the holdout.
+- **Kill rule:** fail -> this line of work stops. No re-tuning on the holdout.
+- Separate later tests, not this one: LLM reading of surrounding filings, regime conditioning, congressional-leader
+  overlay (45-day disclosure lag).
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
