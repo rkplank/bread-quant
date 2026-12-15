@@ -1,76 +1,124 @@
-"""Live scorecard for the volatility radar: did last night's list actually move tomorrow?
+"""Scorecard for the volatility radar: did last night's names actually land in the high-volatility tail?
 
-It reads tracker/iv_log.csv (written by `python vol_radar.py --log-iv 100`), which records each
-night's top names with their predicted range. After the next session closes it compares:
-  - predicted vs actual next-day range (true range incl. the gap, % of the prior close)
-  - the top picks' actual range vs the average S&P 1500 stock that day ("lift")
-  - how many picks landed in that day's top 10% of movers (random = 10%)
-The backtest says lift ~2.3-2.6x and ~70-78% in the top decile. If live numbers stay far
-below that for a few weeks, the model isn't working live.
+Lists come from tracker/radar_lists.csv. `python vol_radar.py` saves its top names there every night
+(source=radar), and the morning watchlist is saved with source=watch. This script pulls fresh daily bars
+for the S&P 1500 (no cache, so during market hours today's bar is the session so far), then for each
+list's next session reports, per name:
+  - range_pct: true range incl. the gap, % of the prior close (what the radar predicts)
+  - move_pct: close-to-close move (direction is NOT what the radar predicts; shown for context)
+  - range_pctile / move_pctile: where that lands among liquid S&P 1500 stocks that day (100 = biggest)
+and per list: lift (picks' mean range / the average stock's), and the top-10% hit rate (random = 10%).
+SPY and QQQ are shown for scale. Results are upserted into tracker/radar_scores.csv; an intraday run is
+marked partial=y and gets replaced by the after-close run.
 
-Usage:  python radar_score.py [--top 25]
+Backtest bar (HAR + earnings): lift ~2.1x (point-in-time S&P 500) to ~2.6x (S&P 1500), 64-78% in the top 10%.
+One day is one sample. Judge after 10-20 sessions.
+
+Usage:  python radar_score.py                 # score every list whose next session has started
+        python radar_score.py --date 2026-12-11 --source watch
 """
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-import numpy as np
 import pandas as pd
 
-from bread.data import load_prices
+from bread.radar_log import LISTS, SCORES, append_scores, day_measures, score_list, summarize
 from bread.universe import sp1500
-from vol_radar import panels
 
-LOG = Path(__file__).resolve().parent / "tracker" / "iv_log.csv"
+ET = ZoneInfo("America/New_York")
+IV_LOG = LISTS.with_name("iv_log.csv")
 
 
-def score(log: pd.DataFrame, p: dict[str, pd.DataFrame], top: int) -> pd.DataFrame:
-    nxt = p["next_range_pct"]
-    eligible = p["dollar_vol"] >= 20e6
-    rows = []
-    for d, g in log.groupby("date"):
-        d = pd.Timestamp(d)
-        if d not in nxt.index:
-            continue
-        day = nxt.loc[d].where(eligible.loc[d]).dropna()
-        if day.empty:                                     # next session not closed yet
-            continue
-        g = g.sort_values("radar_rank").head(top)
-        got = nxt.loc[d].reindex(g["ticker"]).dropna()
-        if got.empty:
-            continue
-        cut = day.quantile(0.9)
-        rows.append({
-            "radar_date": d.date(), "picks": len(got),
-            "pred_range": g.set_index("ticker")["exp_1d"].reindex(got.index).mean(),
-            "actual_range": got.mean(), "avg_stock": day.mean(),
-            "lift": got.mean() / day.mean(), "in_top10%": (got >= cut).mean(),
-            "best": f"{got.idxmax()} {got.max():.1%}",
-        })
-    return pd.DataFrame(rows)
+def load_lists(top: int) -> pd.DataFrame:
+    frames = []
+    if LISTS.exists():
+        frames.append(pd.read_csv(LISTS, dtype={"list_date": str}))
+    if IV_LOG.exists():                       # nights logged before radar_lists.csv existed
+        iv = pd.read_csv(IV_LOG, dtype={"date": str}).rename(columns={"date": "list_date", "radar_rank": "rank"})
+        iv["source"] = "radar"
+        frames.append(iv)
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True).drop_duplicates(["list_date", "source", "ticker"])
+    radar = df["source"] == "radar"
+    return pd.concat([df[~radar], df[radar & (df["rank"] <= top)]], ignore_index=True)
+
+
+def fetch(tickers: list[str]) -> dict[str, pd.DataFrame]:
+    import yfinance as yf
+
+    from in_play import batched
+    bars = batched(yf, sorted(set(tickers)), period="3mo", interval="1d")
+    fields = ("Open", "High", "Low", "Close", "Volume")
+    return {k: pd.DataFrame({t: d[k] for t, d in bars.items()}).sort_index() for k in fields}
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--top", type=int, default=25)
+    ap.add_argument("--top", type=int, default=25, help="radar names per night to score")
+    ap.add_argument("--date", help="only the list made on this date (YYYY-MM-DD)")
+    ap.add_argument("--source", help="only this source (radar, watch)")
     a = ap.parse_args()
-    if not LOG.exists():
-        print("No tracker/iv_log.csv yet. Each evening run:  python vol_radar.py --log-iv 100")
+
+    lists = load_lists(a.top)
+    if lists.empty:
+        print("No lists yet. Each evening run:  python vol_radar.py   (it saves tracker/radar_lists.csv)")
         return
-    log = pd.read_csv(LOG, dtype={"date": str})
-    start = (pd.Timestamp(log["date"].min()) - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
-    p = panels(load_prices(sp1500(), start=start))
-    df = score(log, p, a.top)
-    if df.empty:
-        print("Nothing to score yet: the session after the first logged list hasn't closed.")
-        return
+    if a.date:
+        lists = lists[lists["list_date"] == a.date]
+    if a.source:
+        lists = lists[lists["source"] == a.source]
+
+    f = fetch(sp1500() + ["SPY", "QQQ"] + lists["ticker"].tolist())
+    f = {k: v.set_axis(pd.to_datetime(v.index).tz_localize(None).normalize()) for k, v in f.items()}
+    range_pct, move_pct, eligible = day_measures(f)
+    eligible[[c for c in ("SPY", "QQQ") if c in eligible]] = False    # ETFs are shown for scale, not ranked
+    now = datetime.now(ET)
+    today = pd.Timestamp(now.date())
+
+    all_scored = []
     pd.set_option("display.width", 200)
-    print(df.to_string(index=False, formatters={
-        "pred_range": "{:.1%}".format, "actual_range": "{:.1%}".format, "avg_stock": "{:.1%}".format,
-        "lift": "{:.2f}x".format, "in_top10%": "{:.0%}".format}))
-    print(f"\nAll days: lift {df['lift'].mean():.2f}x, in top 10% {df['in_top10%'].mean():.0%} "
-          f"(backtest: ~2.3-2.6x, ~70-78%). {len(df)} day(s) scored; judge after 10-20.")
+    for (ld, src), picks in lists.groupby(["list_date", "source"], sort=True):
+        after = range_pct.index[range_pct.index > pd.Timestamp(ld)]
+        if not len(after):
+            continue
+        session = after[0]
+        partial = session == today and (now.hour, now.minute) < (16, 15)
+        sc = score_list(picks.sort_values("rank"), session, range_pct, move_pct, eligible)
+        sc["partial"] = "y" if partial else ""
+        sc["scored_at"] = now.strftime("%Y-%m-%d %H:%M ET")
+        all_scored.append(sc)
+        s = summarize(sc, range_pct, eligible)
+        if not s:
+            continue
+        tag = f" (PARTIAL: as of {now:%H:%M} ET, session still open)" if partial else ""
+        print(f"\n== {src} list from {ld}, scored on {session.date()}{tag} ==")
+        show = sc[["rank", "ticker", "group", "exp_1d", "range_pct", "move_pct", "range_pctile", "move_pctile"]]
+        print(show.to_string(index=False, na_rep="", formatters={
+            "exp_1d": "{:.1%}".format, "range_pct": "{:.1%}".format, "move_pct": "{:+.1%}".format,
+            "range_pctile": "{:.0f}".format, "move_pctile": "{:.0f}".format}))
+        for etf in ("SPY", "QQQ"):
+            if etf in range_pct:
+                print(f"  {etf}: range {range_pct.at[session, etf]:.1%}, move {move_pct.at[session, etf]:+.1%}")
+        print(f"  Universe ({sc['universe_n'].iat[0]} liquid S&P 1500 names): mean range {s['universe_mean']:.1%},"
+              f" median {s['universe_median']:.1%}")
+        print(f"  Picks: mean range {s['pick_range']:.1%} -> lift {s['lift']:.2f}x"
+              f" ({s['lift_by_group']:.2f}x counting each group once);"
+              f" {s['top10_rate']:.0%} in the day's top 10% (random 10%); median percentile {s['median_pctile']:.0f}")
+
+    if not all_scored:
+        print("Nothing to score yet: no list's next session has started.")
+        return
+    hist = append_scores(pd.concat(all_scored, ignore_index=True))
+    final = hist[hist["partial"].fillna("") != "y"]
+    for src, g in final.groupby("source"):
+        days = g.groupby("list_date")
+        print(f"\nAll completed {src} sessions ({days.ngroups}): top-10% hit rate {g['top10_range'].astype(float).mean():.0%},"
+              f" median percentile {g['range_pctile'].median():.0f}. Judge after 10-20 sessions.")
+    print(f"Saved to {SCORES.relative_to(SCORES.parent.parent)}")
 
 
 if __name__ == "__main__":
