@@ -26,7 +26,8 @@ import pandas as pd
 LOG_PATH = Path(__file__).resolve().parent.parent / "tracker" / "iv_log.csv"
 COLUMNS = ["date", "ticker", "radar_rank", "price", "exp_1d", "exp_5d", "exp_10d", "atr_pct", "reports_10d",
            "expiry_near", "dte_near", "atm_strike", "atm_iv_near", "straddle_near_pct",
-           "expiry_30", "dte_30", "atm_iv_30", "quoted"]
+           "expiry_30", "dte_30", "atm_iv_30", "quoted",
+           "straddle_bid_pct", "straddle_ask_pct", "mean_1d", "mean_5d", "mean_10d"]
 
 
 def _mid(row) -> tuple[float, bool]:
@@ -47,8 +48,11 @@ def atm(calls: pd.DataFrame, puts: pd.DataFrame, spot: float) -> dict:
     cm, cq = _mid(c)
     pm, pq = _mid(p)
     ivs = [float(x) for x in (c.get("impliedVolatility"), p.get("impliedVolatility")) if x is not None and x > 0.01]
+    q = cq and pq
+    bid = (float(c.get("bid", 0) or 0) + float(p.get("bid", 0) or 0)) / spot if q else np.nan
+    ask = (float(c.get("ask", 0) or 0) + float(p.get("ask", 0) or 0)) / spot if q else np.nan
     return {"strike": float(k), "iv": float(np.mean(ivs)) if ivs else np.nan,
-            "straddle_pct": (cm + pm) / spot, "quoted": cq and pq}
+            "straddle_pct": (cm + pm) / spot, "quoted": q, "bid_pct": bid, "ask_pct": ask}
 
 
 def pick_expiries(expiries: list[str], asof: pd.Timestamp) -> tuple[str | None, str | None]:
@@ -80,7 +84,8 @@ def snapshot(ticker: str, spot: float, asof: pd.Timestamp) -> dict:
         out[f"expiry_{tag}"] = e
         out[f"dte_{tag}"] = (pd.Timestamp(e) - asof.normalize()).days
         if tag == "near":
-            out.update(atm_strike=a["strike"], atm_iv_near=a["iv"], straddle_near_pct=a["straddle_pct"], quoted=a["quoted"])
+            out.update(atm_strike=a["strike"], atm_iv_near=a["iv"], straddle_near_pct=a["straddle_pct"], quoted=a["quoted"],
+                       straddle_bid_pct=a["bid_pct"], straddle_ask_pct=a["ask_pct"])
         else:
             out["atm_iv_30"] = a["iv"]
     return out

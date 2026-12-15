@@ -84,7 +84,8 @@ def plan_markdown(session: str, trade: pd.DataFrame, gaps: pd.DataFrame) -> str:
     for t, r in trade.iterrows():
         also = f"; same group: {r['also']}" if r.get("also") else ""
         out += [f"### {t}  (group {r['group']}, {r['names_in_group']} name(s){also})",
-                f"- Expected range {r.get('expected_range', '')}, 5-day {r.get('exp_5d', '')}; price {r.get('price', '')}; "
+                f"- Expected range {r.get('expected_range', '')} (80% band {r.get('range_80%', '?')}), 5-day {r.get('exp_5d', '')};"
+                f" price {r.get('price', '')}; "
                 f"ATR {r.get('ATR%', '')}%; today {r.get('today_move', '')}"
                 + (f"; {r['in_progress']}" if r.get("in_progress") else ""),
                 "- BIAS (long / short / none):",
