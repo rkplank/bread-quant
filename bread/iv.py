@@ -24,10 +24,14 @@ import numpy as np
 import pandas as pd
 
 LOG_PATH = Path(__file__).resolve().parent.parent / "tracker" / "iv_log.csv"
+# Names reporting within 10 sessions that aren't in the nightly top N (added 2026-12-15): the pre-earnings
+# implied move, for testing the earnings-size model against the options market later. Kept out of iv_log.csv
+# so the straddle test's population doesn't change.
+EARN_LOG_PATH = LOG_PATH.with_name("iv_earn_log.csv")
 COLUMNS = ["date", "ticker", "radar_rank", "price", "exp_1d", "exp_5d", "exp_10d", "atr_pct", "reports_10d",
            "expiry_near", "dte_near", "atm_strike", "atm_iv_near", "straddle_near_pct",
            "expiry_30", "dte_30", "atm_iv_30", "quoted",
-           "straddle_bid_pct", "straddle_ask_pct", "mean_1d", "mean_5d", "mean_10d"]
+           "straddle_bid_pct", "straddle_ask_pct", "mean_1d", "mean_5d", "mean_10d", "next_earnings", "when"]
 
 
 def _mid(row) -> tuple[float, bool]:

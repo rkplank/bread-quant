@@ -65,6 +65,52 @@ earlier backtests, not by Dec 14's outcome. Each has its pass/fail criteria writ
 | Calibration, `vol_radar.py --test --universe pit500` (1 / 5 / 10-day) | IS 2012-19: realized/mean 1.00 / 1.00 / 1.00, band coverage 80% at every horizon. OOS 2020+: all stocks realized/mean 1.04 / 1.06 / 1.06, coverage 81% / 81% / 81% (above p90: 11-12%). Top 25: 1.04 / 1.07 / 1.10, coverage 81% / 79% / 79%, above p90 12% / 14% / 15%. Top forecast decile under-forecast most (1-day 5.7% -> 6.3%). Old point: realized/old point 1.14-1.19, as expected. Ranking by mean or p90 = identical lift (2.08x / 1.95x / 1.90x) | **Band: pass** (75-85% on every horizon). **Mean: pass at 1 day, narrow fail at 5 and 10 days** (1.06 vs the 1.05 bar). The miss runs the wrong way for a winner's curse: OOS under-forecasts, worst for top picks over 10 days, which would be more vol in 2020+ than in the 2012-19 fit (average range 2.9% vs 2.1%). Not corrected with an OOS fudge factor, which would spend the test. The live model refits on all history through last night, so it already includes 2020+. Practical read: for top names over 5-10 days, the band's top end gets hit about 1 time in 7, not 1 in 10. **Ranking stays as is** (no variant won). Same run on today's S&P 1500: all stocks realized/mean 1.04 / 1.05 / 1.06, coverage 81% at every horizon; top 25: 1.01 / 1.06 / 1.10, above p90 11% / 13% / 15%; ranking variants tie (2.63x / 2.42x / 2.36x). Final: band passes on both universes; mean passes at 1 day, borderline at 5, fails narrowly at 10 (both universes) |
 | Vol decay, `vol_decay.py --test` (S&P 1500 today: 18k / 26k events; PIT 500: 9k / 10k) | Median range vs pre-shock normal, 2020+: day 0 about 2.8-3.0x, **day 1 1.25x, day 2 1.07x, day 3 1.00x**. By kind: earnings 1.46 -> 1.17 -> 1.05 -> 1.00 (below normal from day 5 on); surge 1.16 -> 1.02 -> 0.98; volume-only below normal from day 1 (0.99, 0.90); **crash is the exception: 1.54 / 1.34 / 1.26 / 1.19 / 1.19 / 1.16 through day 6, normal only by day 8**. Day-0 shock size adds nothing on its own (x1 weight about 0); the 5- and 22-day ranges carry the information. OOS error, sum of days 1-10 (current / PIT 500): decay model 0.22 / 0.23, flat HAR 0.31 / 0.32, flat r22 0.22 / 0.23, baseline 0.26 / 0.27. Bias: decay 1.03 / 1.04, flat HAR 0.84 / 0.85, flat r22 1.09 / 1.11. Flat HAR bias by day: 1.07, 0.91, 0.86, 0.84, 0.82, ... 0.78-0.80 by days 7-10 | **Prediction confirmed: carrying the day-1 forecast forward overstates days 2-10, by 15-22% from day 4 on.** By the pre-set rule the decay model **passes** (beats flat HAR on both universes). Blunt caveat: it only ties the plain 22-day average range on accuracy; what it adds is less bias (1.03 vs 1.10) and the by-kind shape. Rule of thumb for a 2-10 day hold: after an earnings gap, surge or volume spike, expect normal range from day 3 on; after a crash, about 1.2-1.3x for a week. The "half-life" figure (1.4-5.8 sessions) is unreliable: the model's mean path levels off above 1.0 (skew), so read the median curves instead |
 
+## 2026-12-15 (evening): catalyst test, pre-registered (rules written before any real-data run)
+
+Why: LightGBM on the same price data lost to HAR (Dec 13), and on point-in-time S&P 500 most of the radar's edge
+is earnings. So the next gains need new INFORMATION, mostly better earnings information. One script,
+`catalyst_test.py`, tests four ideas on the usual split (fit 2012-19, judge 2020+) on both universes (today's
+S&P 1500 and PIT S&P 500). The rules below were checked on simulated data before any real run: it recovers planted
+effects, and none of H1-H3 passes on a null simulation (tests/test_catalyst.py). **A rule counts only if it passes on
+BOTH universes.** Nothing live changes until then; a pass gets wired into `vol_radar.py` as its own logged change.
+
+| Idea | Why (evidence) | Pass rule (pre-registered) |
+|---|---|---|
+| **H1 earnings timing**: split the flag by 8-K acceptance time: before the open, after the close, or during market hours. Mid-session filings also get a "maybe it already reacted" flag on the evening before the filing day | A mid-session 8-K often follows a pre-open press release, so the history may date those reports a day late (the script prints how often the filing day outmoves the next day). Pre-open reports carry ~28% more volatility on days 2-5, and options under-price it (Lyle, Rigsby, Stephan & Yohn 2018) | OOS top-25 lift on earnings-heavy days up >= 0.05x at 1 day, or >= 0.03x at both 5 and 10 days; all-days lift not lower by more than 0.01x at any horizon |
+| **H2 own earnings history**: each stock's typical earnings reaction (average log of reaction-day range / normal 22-day range over up to its last 8 reports, shrunk toward the typical stock with weight n/(n+2)) | The flat flag treats a utility and a software stock alike (+0.89 log for everyone). Options price each stock's own earnings move; pre-earnings implied vol predicts move size reasonably well (Arjun, Lipkin & Tatevossian 2025, J. Risk) | Earnings-night rank correlation (forecast vs realized among that night's reporters) up >= 0.05 at 1 day; history weight > 0; all-days lift not lower by more than 0.01x at any horizon |
+| **H3 peer reports**: a same-GICS-sub-industry peer reports tonight (plus a bellwether version: the reporting peer trades at least as much) | Peers' implied vol moves with the first announcer's around its report (Hann, Kim & Zheng 2019, Review of Accounting Studies). Example: MU reports Dec 17 | Peer weight > 0 (2012-19 fit); without the term, OOS realized/forecast for peer-report names >= 1.05x that of all stocks; with it, within +/-0.03 of all stocks; all-days lift not lower by more than 0.01x |
+| **H4 market-regime anchor**: log median 22-day range across names as an extra input (same number for every stock on a day, so it moves the level, not the ranking) | The 5/10-day mean ran 5-6% low in 2020+, a regime shift from the 2012-19 fit. Panel models that share information across assets forecast better (Bollerslev, Hood, Huss & Pedersen 2018, RFS) | OOS realized/mean (all stocks) within 0.95-1.05 at 1, 5 and 10 days, and 80% band coverage within 75-85%, on both universes |
+| Holiday check (descriptive) | Five holiday-affected sessions in the next three weeks | If OOS realized/mean on half days or sessions next to a holiday is below 0.90 on both universes, the live list gets a display note. No model change |
+
+Process change, same date: the nightly `--log-iv` run also logs names reporting within 10 sessions that aren't in
+the top N, to `tracker/iv_earn_log.csv`, with their report date and timing. It's a separate file, so the straddle
+test's population in `iv_log.csv` is unchanged. Purpose: later, test the earnings-size model against the options
+market's own implied earnings move.
+
+## 2026-12-15: who actually makes money (research pass from the sizing thread, logged here)
+
+| Finding | Source |
+|---|---|
+| Retail purchases concentrate in **attention-grabbing stocks** (heavy volume, extreme moves, news), which then underperform. A long-short on extreme retail order imbalance earns about -14.8%/yr among heavily retail-traded stocks vs +6.6% among the rest; smaller trades lean harder into attention stocks and do worse | Barber, Lin & Odean (2024), "Resolving a Paradox: Retail Trades Positively Predict Returns but Are Not Profitable", JFQA 59(6) |
+| Taiwan: the top 500 day traders by prior-year return earn 37.9 bps/day after fees, but **fewer than 1%** of day traders predictably beat the market after fees | Barber, Lee, Liu & Odean (2014), "The Cross-Section of Speculator Skill: Evidence from Day Trading", J. Financial Markets 18 |
+| Brazil: about 97% of individuals who kept day trading mini-index futures for 300+ days lost money | Chague, De-Losso & Giovannetti (2019), "Day Trading for a Living?" |
+| Trend following has the best long-run record of the systematic styles: positive across 110+ years and many markets | Hurst, Ooi & Pedersen (AQR), "A Century of Evidence on Trend-Following Investing" |
+
+**What it means for the radar (blunt):** the radar's top 25 is the attention set by construction (big expected moves,
+heavy volume, earnings). That's where retail buyers lose on average. Getting better at finding the moves
+(H1-H3) doesn't make those moves easier to trade. Unless something else supplies the edge, it just points more
+precisely at the trap. So:
+1. The list is a watch list, never a buy list. The only candidate direction edge is the user's own read, which
+   `direction.py` measures: 0 calls logged so far, judge after 30+. No real money on radar names before that.
+2. The documented losing behavior is buying after an extreme up-move on heavy volume and news, i.e. chasing. The
+   defenses already in place are the plan-file rule (no written invalidation = no trade) and 1% risk. A 9:36 entry
+   far above the opening range should be logged as a chase.
+3. The one edge the radar could have without calling direction is pricing: does it forecast moves better than options
+   imply? That's the straddle test (~20 nights) plus, for earnings, `iv_earn_log.csv`.
+4. If neither the direction log nor the straddle test shows an edge, the honest conclusion is that the radar is a risk
+   tool (stop sizing, avoiding surprise volatility), not a profit engine. Then the evidence points to trend following
+   and the index for the money, with the radar kept for risk.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index

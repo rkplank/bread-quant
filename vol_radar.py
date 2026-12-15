@@ -430,7 +430,7 @@ def main() -> None:
     last = p["close"].index[-1]
     end = last + pd.Timedelta(days=1)
     sessions = pd.bdate_range(last + pd.Timedelta(days=1), periods=max(HORIZONS))
-    live_earn, tonight, window = {}, None, {}
+    live_earn, tonight, window, up = {}, None, {}, None
     if earn is not None:
         from bread.earnings import reports_within, upcoming_earnings
         pools = []
@@ -538,16 +538,31 @@ def main() -> None:
     save_list(pd.DataFrame(saved), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
     print(f"[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
     if a.log_iv:
-        from bread.iv import log_iv
+        from bread.iv import EARN_LOG_PATH, log_iv
+
+        def iv_frame(names) -> pd.DataFrame:
+            f = pd.DataFrame({
+                "price": p["close"].loc[last, names], "exp_1d": exp[1][names], "exp_5d": exp[5][names],
+                "exp_10d": exp[10][names], "mean_1d": dist[1]["mean"][names], "mean_5d": dist[5]["mean"][names],
+                "mean_10d": dist[10]["mean"][names], "atr_pct": p["atr_pct"].loc[last, names],
+                "reports_10d": window[10][names] if window else np.nan,
+            }, index=names)
+            if up is not None:
+                f["next_earnings"] = up["next_earnings"].reindex(names)
+                f["when"] = up["when"].reindex(names)
+            return f
+
         names = exp[1].dropna().nlargest(a.log_iv).index
-        radar = pd.DataFrame({
-            "price": p["close"].loc[last, names], "exp_1d": exp[1][names], "exp_5d": exp[5][names],
-            "exp_10d": exp[10][names], "mean_1d": dist[1]["mean"][names], "mean_5d": dist[5]["mean"][names],
-            "mean_10d": dist[10]["mean"][names], "atr_pct": p["atr_pct"].loc[last, names],
-            "reports_10d": window[10][names] if window else np.nan,
-        }, index=names)
         print(f"\n[iv] fetching option chains for the top {len(names)} names (~1-2 min)...")
-        log_iv(radar, last)
+        log_iv(iv_frame(names), last)
+        # Pre-earnings implied moves for names reporting within 10 sessions that aren't in the top N (Yahoo pool only).
+        # Separate file, so the straddle test's population in iv_log.csv stays exactly as pre-registered.
+        if window:
+            soon = window[10][window[10]].index.intersection(exp[1].dropna().index).difference(names)
+            extra = exp[1][soon].nlargest(a.log_iv).index
+            if len(extra):
+                print(f"[iv] also logging {len(extra)} names that report within 10 sessions (pre-earnings implied moves)...")
+                log_iv(iv_frame(extra), last, path=EARN_LOG_PATH)
     print("\nexpected_range = tomorrow's AVERAGE high-low (incl. gap) for names like this; exp_5d / exp_10d = average high-low\n"
           "over the next 5 / 10 sessions. range_80% = 8 in 10 such names land inside it (1 in 10 above the top end):\n"
           "plan for the top end on a bad day, not the average. Until Dec 14 the list showed a median-type number about 10-15%\n"
