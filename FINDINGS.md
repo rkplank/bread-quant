@@ -213,6 +213,12 @@ Spec from the pricing thread (user approved the direction). My implementation ch
 - Separate later tests, not this one: LLM reading of surrounding filings, regime conditioning, congressional-leader
   overlay (45-day disclosure lag).
 
+## 2026-12-15 (night): radar run cleanup after the pivot
+
+The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.
+New guard: if Yahoo hasn't posted today's bar yet (happened twice on Dec 15), the run says STALE DATA and saves nothing
+(no list, no IV log), so a stale run can't overwrite or pollute the pricing data. `--stale-ok` for market holidays.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index

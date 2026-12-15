@@ -400,6 +400,10 @@ def main() -> None:
     ap.add_argument("--with-earnings", action="store_true",
                     help="(default when SEC_USER_AGENT is set) add earnings dates as a model feature")
     ap.add_argument("--no-earnings", action="store_true", help="skip the earnings feature (faster, weaker)")
+    ap.add_argument("--watchlist", action="store_true",
+                    help="also print the grouped watch view and write scout/plan-<date>.md (retired routine, Dec 15)")
+    ap.add_argument("--stale-ok", action="store_true",
+                    help="save the list even if Yahoo hasn't posted today's bar (e.g. today was a market holiday)")
     ap.add_argument("--log-iv", type=int, default=0, metavar="N",
                     help="also log options-implied vol for the top N names to tracker/iv_log.csv (e.g. 100)")
     a = ap.parse_args()
@@ -433,6 +437,15 @@ def main() -> None:
 
     # Live list: one model per horizon, refitted on all history.
     last = p["close"].index[-1]
+    now_et = pd.Timestamp.now(tz="America/New_York").tz_localize(None)
+    want = now_et.normalize() if now_et.hour * 60 + now_et.minute >= 16 * 60 + 30 else now_et.normalize() - pd.Timedelta(days=1)
+    while want.weekday() >= 5:
+        want -= pd.Timedelta(days=1)
+    stale = last < want and not a.stale_ok
+    if stale:
+        print(f"\n[radar] STALE DATA: the latest bar is {last.date()}, but {want.date()}'s should exist by now. Yahoo usually\n"
+              "        posts it by about 5:30 PM ET. Rerun later. Nothing will be saved or logged on this run.\n"
+              "        (If that day was a market holiday, rerun with --stale-ok.)\n")
     end = last + pd.Timedelta(days=1)
     sessions = pd.bdate_range(last + pd.Timedelta(days=1), periods=max(HORIZONS))
     live_earn, tonight, window, up = {}, None, {}, None
@@ -526,19 +539,20 @@ def main() -> None:
     gap = tonight.reindex(names).fillna(False) if tonight is not None else pd.Series(False, index=names)
     trade, gaps = view(out, gap, groups)
     session = pd.bdate_range(last + pd.Timedelta(days=1), periods=1)[0].date()
-    print(f"\nWatch view for {session}: {len(trade)} independent ideas among the top {len(names)}"
-          f" (grouped when 60-day market-adjusted return correlation >= 0.4 with every member; best non-earnings name shown per group):")
-    cols = [c for c in ["group", "names_in_group", "expected_range", "range_80%", "exp_5d", "price", "ATR%", "today_move",
-                        "in_progress", "also"] if c in trade]
-    print(trade[cols].to_string())
-    if tonight is None:
-        print("  (earnings off: gap names can't be separated. Set SEC_USER_AGENT.)")
-    elif len(gaps):
-        print(f"\nEarnings gap names (report tonight, watch only; most of the range is the opening gap): "
-              + ", ".join(f"{t} {r['expected_range']}" for t, r in gaps.iterrows()))
-    plan = Path(__file__).resolve().parent / "scout" / f"plan-{session}.md"
-    write_plan(plan, plan_markdown(str(session), trade, gaps))
-    print(f"[radar] plan file: scout/{plan.name}. Fill in BIAS and INVALIDATION for each name tonight.")
+    if a.watchlist:
+        print(f"\nWatch view for {session}: {len(trade)} independent ideas among the top {len(names)}"
+              f" (grouped when 60-day market-adjusted return correlation >= 0.4 with every member; best non-earnings name shown per group):")
+        cols = [c for c in ["group", "names_in_group", "expected_range", "range_80%", "exp_5d", "price", "ATR%", "today_move",
+                            "in_progress", "also"] if c in trade]
+        print(trade[cols].to_string())
+        if tonight is None:
+            print("  (earnings off: gap names can't be separated. Set SEC_USER_AGENT.)")
+        elif len(gaps):
+            print(f"\nEarnings gap names (report tonight, watch only; most of the range is the opening gap): "
+                  + ", ".join(f"{t} {r['expected_range']}" for t, r in gaps.iterrows()))
+        plan = Path(__file__).resolve().parent / "scout" / f"plan-{session}.md"
+        write_plan(plan, plan_markdown(str(session), trade, gaps))
+        print(f"[radar] plan file: scout/{plan.name}. Fill in BIAS and INVALIDATION for each name tonight.")
 
     # Save tonight's list so radar_score.py can grade it after the next session.
     saved = {"ticker": names, "group": groups.values, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
@@ -547,9 +561,12 @@ def main() -> None:
     for h in HORIZONS:
         for k in ("mean", "p10", "p90"):
             saved[f"{k}_{h}d"] = dist[h][k][names].values
-    save_list(pd.DataFrame(saved), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
-    print(f"[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
-    if a.log_iv:
+    if stale:
+        print("[radar] stale data: list NOT saved, IV NOT logged. Rerun after Yahoo posts today's bar.")
+    else:
+        save_list(pd.DataFrame(saved), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
+        print(f"[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
+    if a.log_iv and not stale:
         from bread.iv import EARN_LOG_PATH, log_iv
 
         def iv_frame(names) -> pd.DataFrame:
@@ -588,8 +605,8 @@ def main() -> None:
           "plan for the top end on a bad day, not the average. Until Dec 14 the list showed a median-type number about 10-15%\n"
           "lower. Since Dec 15 earnings nights also use report timing and each stock's own past earnings moves\n"
           "(FINDINGS 2026-12-15). radar_score.py tracks whether these numbers stay honest.\n"
-          "The radar forecasts SIZE only. It makes no direction call, by design (see FINDINGS 2026-12-15).\n"
-          "Direction is your read: in_play.py at 9:36, your chart (VWAP, opening range, EMAs), direction.py, a plan card.")
+          "The radar forecasts SIZE only, no direction (FINDINGS 2026-12-15). Since the Dec 15 pivot its job is collecting\n"
+          "forecast-vs-implied-move data for the options pricing test: run it nightly with --log-iv 100.")
 
 
 if __name__ == "__main__":
