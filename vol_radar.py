@@ -8,7 +8,8 @@ this ranks the S&P 1500 using only information known at today's close:
   r1, r5, r22  true range % over 1, 5, 22 days    (HAR volatility model inputs)
   rvol         today's volume / 20-day average    (attention)
   vol_regime   5-day vs 60-day volatility         (is volatility rising?)
-  earn         reports inside the window          (SEC EDGAR history, Yahoo for upcoming dates)
+  earn         reports inside the window, split by timing (before open / after close / mid-session),
+               plus the stock's own past earnings moves (since 2026-12-15; SEC EDGAR history, Yahoo upcoming)
   shock_d1     today was a shock: close-to-close move >= 2.5 ATR or volume >= 3x average
   shock_d23    a shock 1-2 sessions ago (today is day 2 or 3 of a move already in progress)
 
@@ -443,20 +444,27 @@ def main() -> None:
         for h in HORIZONS:
             window[h] = reports_within(up, last, sessions[:h]).reindex(p["close"].columns).fillna(False)
         tonight = window[1]
+    # Model adopted 2026-12-15 (FINDINGS, catalyst test H2): earnings split by timing (before open / after close /
+    # mid-session, with mid-session filings also flagged on the filing day) plus each stock's own earnings history.
+    F = hist_next = None
+    if earn is not None:
+        import catalyst_test as ct
+        ev = ct.load_events(list(p["close"].columns), p["close"].index, verbose=False)
+        F = ct.build_features(p, eligible, ev, pd.Series(dtype=object))
+        hist_next = ct.next_report_history(ev, F)
     exp, dist = {}, {}
     for h in HORIZONS:
         y = forward_range(p["high"], p["low"], p["close"], h)
-        ex = {k: p[k] for k in FLAGS}
-        if earn is not None:
-            ex = {"earn": forward_any(earn, h), **ex}
-        dm = fit_dist(p, eligible, y, end, h, ex)
-        # Tonight's earnings come from Yahoo (EDGAR only knows a report once it's filed).
-        if earn is not None:
-            ex["earn"] = ex["earn"].copy()
-            ex["earn"].loc[last] = window[h].reindex(ex["earn"].columns).fillna(False).to_numpy()
-        fc = dm.forecast(p, eligible, ex)
+        if F is not None:
+            # Fit on history, then fill tonight's row from Yahoo (EDGAR only knows a report once it's filed).
+            m = ct.fit_model(p, eligible, y, end, h, ct.extras_for(F, p, h)[ct.MODELS[2]])
+            ex = ct.live_extras(F, p, h, last, window[h], up["when"], hist_next)
+            fc = ct.forecast(m, p, eligible, ex)
+        else:
+            ex = {k: p[k] for k in FLAGS}
+            fc = fit_dist(p, eligible, y, end, h, ex).forecast(p, eligible, ex)
         dist[h] = {k: v.loc[last] for k, v in fc.items()}
-        exp[h] = dist[h]["median_raw"]          # ranking key: unchanged from the tested model
+        exp[h] = dist[h]["median_raw"]          # ranking key (median), as tested in catalyst_test.py
     rank_by = exp[a.horizon].dropna()
     s = rank_by.nlargest(a.top)
 
@@ -563,10 +571,19 @@ def main() -> None:
             if len(extra):
                 print(f"[iv] also logging {len(extra)} names that report within 10 sessions (pre-earnings implied moves)...")
                 log_iv(iv_frame(extra), last, path=EARN_LOG_PATH)
+    ns = sessions[0]
+    half = (ns.month, ns.day) in ((12, 24), (7, 3)) or (ns.month == 11 and ns.weekday() == 4 and 23 <= ns.day <= 29)
+    if half:
+        print(f"\n[holiday] {ns.date()} is a half day: ranges have run about 20% BELOW the forecast on half days "
+              "(catalyst test, both universes). Shrink tomorrow's numbers accordingly.")
+    elif ns.month == 12 and 26 <= ns.day <= 31:
+        print(f"\n[holiday] {ns.date()} is in the Dec 26-31 stretch: ranges have run about 12-15% below the forecast "
+              "(catalyst test, both universes).")
     print("\nexpected_range = tomorrow's AVERAGE high-low (incl. gap) for names like this; exp_5d / exp_10d = average high-low\n"
           "over the next 5 / 10 sessions. range_80% = 8 in 10 such names land inside it (1 in 10 above the top end):\n"
           "plan for the top end on a bad day, not the average. Until Dec 14 the list showed a median-type number about 10-15%\n"
-          "lower; the ranking itself is unchanged. radar_score.py tracks whether these numbers stay honest.\n"
+          "lower. Since Dec 15 earnings nights also use report timing and each stock's own past earnings moves\n"
+          "(FINDINGS 2026-12-15). radar_score.py tracks whether these numbers stay honest.\n"
           "The radar forecasts SIZE only. It makes no direction call, by design (see FINDINGS 2026-12-15).\n"
           "Direction is your read: in_play.py at 9:36, your chart (VWAP, opening range, EMAs), direction.py, a plan card.")
 

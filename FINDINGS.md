@@ -87,6 +87,37 @@ the top N, to `tracker/iv_earn_log.csv`, with their report date and timing. It's
 test's population in `iv_log.csv` is unchanged. Purpose: later, test the earnings-size model against the options
 market's own implied earnings move.
 
+## 2026-12-15 (results): catalyst test, user's run on both universes. Verdict: H2 adopted, H1/H3/H4 rejected
+
+OOS 2020+, top 25. "current" = today's S&P 1500, "pit500" = point-in-time S&P 500.
+
+| | current | pit500 | Verdict |
+|---|---|---|---|
+| H1 timing split, 1-day heavy-day lift | 3.04x -> 3.07x | 2.34x -> 2.36x | **fail** (needed +0.05) |
+| H2 own history, earnings-night rank corr. (1 day) | 0.51 -> 0.59 (M0 0.46) | 0.45 -> 0.55 (M0 0.38) | **PASS both** (weight +0.81/+0.77; no harm) |
+| H2, all-days lift 1 / 5 / 10 days | 2.63 -> 2.67 / 2.42 -> 2.44 / 2.35 -> 2.36 | 2.08 -> 2.10 / 1.95 -> 1.96 / 1.90 -> 1.91 | small gain |
+| H3 peers, peer-name realized/forecast without the term | 1.02 / 1.01 / 1.01 | 1.03 / 1.00 / 1.00 | **fail** (needed >= 1.05: peers already priced in) |
+| H4 regime, OOS realized/mean 1 / 5 / 10 days | 1.06 / 1.09 / 1.12 (vs 1.04 / 1.06 / 1.06 without) | 1.05 / 1.08 / 1.11 | **fail** (made calibration WORSE) |
+| Half days, realized/forecast | 0.77 | 0.78 | below 0.90 on both: display note (pre-registered) |
+| Dec 26-31, realized/forecast | 0.88 | 0.85 | descriptive; note shown too |
+| Next to a holiday | 1.00 | 1.00 | nothing |
+
+Timing diagnostic (descriptive): mid-session 8-Ks are 10% (2012-19) and 3-4% (2020+) of reports. Their FILING day
+moved 1.96-2.17x normal vs 1.15-1.17x the next day, and the filing day was bigger 79-84% of the time. So the old
+live flag dated most of them a day late (the press release went out pre-open). Fitted weight on the "maybe already
+reacted" flag: x2.34 / x2.25 at 1 day. Few events, so it barely moves the overall lift, but it's a labeling fix.
+
+**What changed live (same date, branch claude/radar-own-history):** `vol_radar.py` now fits the H2 model ("M2": timing
+split + own earnings history + shock flags) whenever earnings are on. H1 failed as a ranking gain on its own but is
+kept because M2 was tested with it inside, and it fixes the mid-session dating. Tonight's reporters (from Yahoo) get
+the before-open or after-close flag by Yahoo's time (unknown -> after-close; weights x2.67 vs x2.54, nearly equal)
+plus their own-history term from all past EDGAR reports. EDGAR flags already known for tonight are kept even if
+Yahoo's date has rolled forward. H3 and H4 are not used. Half-day and Dec 26-31 notes print under the list.
+
+What to expect, honestly: the overall list barely changes (+0.02-0.04x lift). The gain is on earnings nights:
+the model now tells a stock that always moves 5x on earnings from one that moves 1.5x. Calibration is unchanged
+(mean still 4-6% low in 2020+, top names 10-12% low at 10 days).
+
 ## 2026-12-15: who actually makes money (research pass from the sizing thread, logged here)
 
 | Finding | Source |

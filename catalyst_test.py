@@ -354,6 +354,41 @@ def build_features(p, eligible, ev, groups) -> dict[str, pd.DataFrame]:
     return F
 
 
+def next_report_history(ev: pd.DataFrame, F: dict) -> pd.Series:
+    """Live version of history_term for each stock's NEXT (not yet filed) report: shrunk average log intensity of
+    its last MAX_HIST kept reports, minus the typical stock's. Used by vol_radar.py for upcoming reporters."""
+    it, keep, gm = F["_intens"], F["_keep"], F["_gm_log"]
+    kinds = ev["kind"].to_numpy()
+    best = np.where(kinds == "MKT", np.fmax(it["react"], it["alt"]), it["react"])
+    with np.errstate(divide="ignore", invalid="ignore"):
+        li = np.log(best)
+    ok = keep & np.isfinite(li)
+    d = pd.DataFrame({"t": ev["ticker"].to_numpy()[ok], "e": ev["eve"].to_numpy()[ok], "li": li[ok]})
+    out = {}
+    for t, g in d.sort_values("e", kind="stable").groupby("t", sort=False):
+        hist = g["li"].to_numpy()[-MAX_HIST:]
+        n = len(hist)
+        out[t] = n / (n + SHRINK) * (float(hist.mean()) - gm)
+    return pd.Series(out, dtype=float)
+
+
+def live_extras(F, p, h: int, last, window: pd.Series, when: pd.Series, hist_next: pd.Series) -> dict:
+    """The adopted model (M2: timing split + own history + shock flags) with tonight's row filled from Yahoo:
+    names reporting inside the window get earn_bmo or earn_amc (by Yahoo's time; unknown -> AMC, the two weights
+    are nearly equal) and their own-history term. earn_mkt / earn_mkt_prev can't be known in advance (EDGAR only)."""
+    ex = {k: v.copy() for k, v in extras_for(F, p, h)[MODELS[2]].items()}
+    cols = p["close"].columns
+    w = window.reindex(cols).fillna(False).astype(bool)
+    bmo = w & when.reindex(cols).fillna("").eq("BMO")
+    # OR with what EDGAR already knows for tonight (a report filed after today's close), so a name whose Yahoo
+    # date has already rolled forward keeps its flag.
+    ex["earn_bmo"].loc[last] = ex["earn_bmo"].loc[last].astype(bool).to_numpy() | bmo.to_numpy()
+    ex["earn_amc"].loc[last] = ex["earn_amc"].loc[last].astype(bool).to_numpy() | (w & ~bmo).to_numpy()
+    yahoo_hist = hist_next.reindex(cols).fillna(0.0).where(w, 0.0).to_numpy()
+    ex["earn_hist"].loc[last] = np.where(w.to_numpy(), yahoo_hist, ex["earn_hist"].loc[last].to_numpy())
+    return ex
+
+
 def extras_for(F, p, h: int) -> dict[str, dict[str, pd.DataFrame]]:
     fa = lambda k: forward_any(F[k], h)
     shock = {k: p[k] for k in FLAGS}
