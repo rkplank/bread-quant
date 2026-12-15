@@ -85,15 +85,23 @@ Plug in your own numbers, e.g.
 200-day SMA, else IEF. Leverage is rebuilt synthetically from QQQ so the test includes the
 2000-2002 crash. Includes a robustness grid and the current signal.
 
+## What the radar models (and what it doesn't)
+
+Decided 2026-12-15. The radar forecasts the **size** of moves (tomorrow, 5 and 10 days) with an honest
+uncertainty band, and **how fast a shock fades**. It does not forecast direction, and no model effort goes
+there: volatility clusters and is forecastable; returns mostly aren't, and every direction rule tested here
+failed out of sample. Direction is the user's job, and `direction.py` measures whether his read adds edge.
+
 ## Daily routine (radar days)
 
 | When (ET) | Do |
 |---|---|
 | Evening, after the close | `python vol_radar.py --log-iv 100` (with SEC_USER_AGENT set). It prints the list, then a **watch view**: lookalike names grouped (60-day return correlation >= 0.5, one representative per group) and earnings-tonight names set apart as watch-only gap names. It writes `scout/plan-<date>.md`. |
+| Evening, if the list has names in progress | `python vol_decay.py --live` (or `--tickers RH BHF`): expected daily range for the next 10 sessions after a recent shock, so later days' stops aren't sized off the day-1 number. |
 | Before bed | In the plan file, fill in **BIAS** and **INVALIDATION** for every name: the price or event that proves it wrong. No written invalidation = no trade. |
 | 9:15 | Pre-market refresh: news for every plan name in Fidelity, pre-market gap vs expected range. Cross out anything with news you can't explain. |
 | 9:36 | `python in_play.py --watch <names>`, then `python direction.py` (L / S / Enter for each name, under 2 minutes, **even on days you don't trade**). |
-| After 4:15 | `python radar_score.py` (did the list move?), `python direction.py --score` (was your side right?), `python journal.py --paper y`. |
+| After 4:15 | `python radar_score.py` (did the list move? is the forecast band honest?), `python direction.py --score` (was your side right?), `python journal.py --paper y`. |
 
 ## This week's tools
 
@@ -119,6 +127,16 @@ Plug in your own numbers, e.g.
 - `python vol_radar.py --log-iv 100`: same list, plus options-implied vol (ATM IV, weekly straddle as
   % of price) for the top 100 names appended to `tracker/iv_log.csv`. Run it nightly; after 4-6 weeks
   we can test whether IV adds to the radar. Commit the CSV now and then so it isn't lost.
+- `python vol_radar.py` now shows each forecast as an average plus an 80% band (`range_80%`, `5d_80%`): 8 in 10
+  such names land inside it. Until Dec 14 it showed a median-type number (exp of the log forecast), which is about
+  10-15% below the average range; the ranking is unchanged. `--test` adds a calibration table per horizon.
+- `python vol_decay.py --test`: after a shock day, how fast does daily range fade back to normal? Decay curves by
+  event type (crash, surge, earnings, volume-only), half-life, and an out-of-sample check against carrying the
+  radar's day-1 forecast forward. `--live` prints the expected path for names shocked in the last 5 sessions.
+- `python straddle_paper.py`: **paper only, not a trade signal** (no options until a base strategy is proven).
+  Settles a hypothetical ATM straddle on every name in `tracker/iv_log.csv` at its near expiry, after the ask
+  and commissions, and asks whether names where the radar expects more than the options price in actually pay.
+  Run weekly; meaningless before ~20 nights.
 - `python radar_ml.py` (`pip install lightgbm` first): LightGBM challenger to the radar's HAR model,
   same out-of-sample rules, plus Deflated Sharpe and PBO. `--universe pit500` for the survivorship-free run.
 - `python zip_rules.py`: reruns ZipTrader's chart claims (death cross, golden cross, 200-day pullback,
@@ -187,6 +205,8 @@ journal.py           trade journal report
 orb_test.py          intraday ORB backtest (60 days)
 in_play.py           morning stocks-in-play scanner
 vol_radar.py         evening expected-movers list + its out-of-sample test
+vol_decay.py         how fast post-shock volatility fades (test + live paths)
+straddle_paper.py    paper straddle overlay on the radar's names (data only)
 radar_ml.py          LightGBM challenger to the radar's HAR model
 bread/iv.py          nightly implied-vol log (tracker/iv_log.csv)
 bread/orb.py         ORB rules

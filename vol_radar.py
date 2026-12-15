@@ -20,6 +20,14 @@ Targets (what a swing trader feels), as % of today's close:
 Each horizon gets its own HAR model (OLS on logs), fitted on 2012-2019 only and judged on 2020+,
 against simply sorting by ATR%.
 
+Forecast distribution (since 2026-12-15): exp(log forecast) is a median-type number, below the average
+range. The list now shows the MEAN and an 80% band (p10-p90): a second regression predicts how uncertain
+each name's forecast is, and the band uses the fit period's actual error distribution. `--test` reports
+calibration (realized/mean, band coverage, by forecast decile); radar_score.py tracks it live. The
+ranking still uses the original point forecast until a ranking variant wins out of sample.
+
+Scope: size of moves only. Direction is deliberately not modelled (FINDINGS 2026-12-15).
+
 Survivorship: `--universe pit500` tests on point-in-time S&P 500 membership (a stock counts only
 on days it was in the index, including names that later crashed out or were delisted, where Yahoo
 still has prices). `pit1500` adds today's S&P 400/600 members (no free history for those, so that
@@ -116,10 +124,8 @@ def _design(p, eligible, extras: dict[str, pd.DataFrame] | None, positive_only: 
     return cols, keys
 
 
-def fit(p, eligible, y: pd.DataFrame, end: pd.Timestamp, h: int = 1,
-        extras: dict[str, pd.DataFrame] | None = None, n: int = 400_000, seed: int = 0) -> tuple[np.ndarray, list[str]]:
-    """OLS of log(forward range) on log HAR features (+ 0/1 extras). Only rows whose whole
-    target window ends before `end` are used, so nothing from the test period leaks in."""
+def _rows(p, eligible, y, end, h, extras, n, seed):
+    """Training rows: log HAR features (+ 0/1 extras) and log forward range, for windows that end before `end`."""
     idx = y.index[y.index < end]
     cut = idx[-(h + 1)] if len(idx) > h else idx[0]
     cols, keys = _design(p, eligible, extras, positive_only=True)
@@ -128,18 +134,110 @@ def fit(p, eligible, y: pd.DataFrame, end: pd.Timestamp, h: int = 1,
     df = pd.concat(cols + [yy], axis=1, keys=keys + ["y"]).replace([np.inf, -np.inf], np.nan).dropna()
     if len(df) > n:
         df = df.sample(n, random_state=seed)
+    return df, keys
+
+
+def fit(p, eligible, y: pd.DataFrame, end: pd.Timestamp, h: int = 1,
+        extras: dict[str, pd.DataFrame] | None = None, n: int = 400_000, seed: int = 0) -> tuple[np.ndarray, list[str]]:
+    """OLS of log(forward range) on log HAR features (+ 0/1 extras). Only rows whose whole
+    target window ends before `end` are used, so nothing from the test period leaks in."""
+    df, keys = _rows(p, eligible, y, end, h, extras, n, seed)
     X = np.column_stack([np.ones(len(df)), df[keys].to_numpy()])
     beta, *_ = np.linalg.lstsq(X, df["y"].to_numpy(), rcond=None)
     return beta, keys
 
 
 def predict(p, eligible, beta: np.ndarray, extras: dict[str, pd.DataFrame] | None = None) -> pd.DataFrame:
-    """Expected log forward range (exp() of it is the typical range, as a fraction of price)."""
+    """Expected log forward range. exp() of it is roughly the MEDIAN range, not the mean: the mean of a
+    log-model forecast is higher by the spread of the errors (see fit_dist / Dist.mean)."""
     cols, _ = _design(p, eligible, extras, positive_only=False)
     out = beta[0]
     for b, c in zip(beta[1:], cols):
         out = out + b * c
     return out
+
+
+# ---- Forecast distribution (calibration) ------------------------------------------------------------
+# The point forecast exp(mu) is a median-type number. For sizing you need the spread too, and to check
+# calibration ("when it says 8%, do those names average 8%?") you need the mean. Errors in log range
+# are not the same size for every stock (earnings nights and small caps are less predictable), so a
+# second regression predicts each name's typical absolute error s from the same inputs. Quantiles and
+# the mean come from the EMPIRICAL distribution of standardized errors e / s in the fit period, so no
+# normal-distribution assumption is baked in.
+Z_GRID = np.linspace(0.02, 2.5, 125)
+QUANTS = (0.10, 0.50, 0.90)
+
+
+class Dist:
+    """Fitted distribution model for one horizon: log range ~ mu + s * z, z drawn from fit-period errors."""
+
+    def __init__(self, beta, keys, gamma, z: np.ndarray):
+        self.beta, self.keys, self.gamma = beta, keys, gamma
+        self.zq = {q: float(np.quantile(z, q)) for q in QUANTS}
+        zz = z[np.isfinite(z)]
+        self.mean_factor = np.array([np.mean(np.exp(s * zz)) for s in Z_GRID])   # E[exp(s z)] by s
+
+    def mu(self, p, eligible, extras=None) -> pd.DataFrame:
+        return predict(p, eligible, self.beta, extras)
+
+    def s(self, p, eligible, extras=None) -> pd.DataFrame:
+        return predict(p, eligible, self.gamma, extras).clip(lower=Z_GRID[0], upper=Z_GRID[-1])
+
+    def quantile(self, mu, s, q: float):
+        return np.exp(mu + s * self.zq[q])
+
+    def mean(self, mu, s):
+        f = np.interp(np.asarray(s, dtype=float), Z_GRID, self.mean_factor)
+        return np.exp(mu) * (pd.DataFrame(f, index=s.index, columns=s.columns) if isinstance(s, pd.DataFrame)
+                             else pd.Series(f, index=getattr(s, "index", None)))
+
+    def forecast(self, p, eligible, extras=None) -> dict[str, pd.DataFrame]:
+        mu, s = self.mu(p, eligible, extras), self.s(p, eligible, extras)
+        out = {"median_raw": np.exp(mu), "mean": self.mean(mu, s), "s": s}
+        for q in QUANTS:
+            out[f"p{int(q * 100)}"] = self.quantile(mu, s, q)
+        return out
+
+
+def fit_dist(p, eligible, y: pd.DataFrame, end: pd.Timestamp, h: int = 1,
+             extras: dict[str, pd.DataFrame] | None = None, n: int = 400_000, seed: int = 0) -> Dist:
+    """fit() plus a model of each name's forecast uncertainty, on the same rows (fit period only)."""
+    df, keys = _rows(p, eligible, y, end, h, extras, n, seed)
+    X = np.column_stack([np.ones(len(df)), df[keys].to_numpy()])
+    yv = df["y"].to_numpy()
+    beta, *_ = np.linalg.lstsq(X, yv, rcond=None)
+    e = yv - X @ beta
+    gamma, *_ = np.linalg.lstsq(X, np.abs(e), rcond=None)
+    s = np.clip(X @ gamma, Z_GRID[0], Z_GRID[-1])
+    return Dist(beta, keys, gamma, e / s)
+
+
+def calibration(fc: dict[str, pd.DataFrame], y: pd.DataFrame, dates, rank: pd.DataFrame | None = None,
+                top: int = 25) -> dict:
+    """How honest the forecast distribution is on `dates`. Targets: realized/mean 1.00, realized/median
+    about 1.1, 50% below the median, 80% inside p10-p90. With `rank`, only the top-N names per day."""
+    yy = y.loc[dates]
+    m = yy.notna() & fc["mean"].loc[dates].notna()
+    if rank is not None:
+        m &= rank.loc[dates].rank(axis=1, ascending=False, method="first") <= top
+    keep = m.stack()
+    keep = keep[keep].index                   # stack() keeps NaN rows in pandas 3, so select explicitly
+    v = lambda d: d.loc[dates].stack().reindex(keep)
+    r, mean, p10, p50, p90 = v(yy), v(fc["mean"]), v(fc["p10"]), v(fc["p50"]), v(fc["p90"])
+    return {"n": len(r), "realized/mean": r.mean() / mean.mean(), "realized/old point": r.mean() / v(fc["median_raw"]).mean(),
+            "below p50": (r < p50).mean(), "inside p10-p90": ((r >= p10) & (r <= p90)).mean(),
+            "below p10": (r < p10).mean(), "above p90": (r > p90).mean()}
+
+
+def reliability(fc: dict[str, pd.DataFrame], y: pd.DataFrame, dates, bins: int = 10) -> pd.DataFrame:
+    """Realized vs forecast mean range by forecast decile (pooled stock-days)."""
+    m = y.loc[dates].notna() & fc["mean"].loc[dates].notna()
+    f, r = fc["mean"].loc[dates].where(m).stack().dropna(), y.loc[dates].where(m).stack().dropna()
+    f, r = f.reindex(r.index.intersection(f.index)), r.reindex(r.index.intersection(f.index))
+    d = pd.qcut(f.rank(method="first"), bins, labels=False) + 1
+    g = pd.DataFrame({"forecast": f, "realized": r, "decile": d}).groupby("decile").mean()
+    g["ratio"] = g["realized"] / g["forecast"]
+    return g
 
 
 def evaluate(sc: pd.DataFrame, target: pd.DataFrame, top: int, mask_dates) -> dict:
@@ -241,9 +339,34 @@ def run_test(p, eligible, earn, top: int) -> None:
             r_k, n_k = ratio(p[k].loc[oos_dates] & eligible.loc[oos_dates])
             print(f"  OOS {label}: realized/expected {r_k:.2f} vs {r_all:.2f} for all stocks ({n_k:,} stock-days; "
                   f"avg range {yo.where(p[k].loc[oos_dates]).stack().mean():.1%} vs {yo.stack().mean():.1%})")
+
+        # Calibration: the live model (HAR + earnings + flags) as a distribution, fitted 2012-19.
+        dist = fit_dist(p, eligible, y, SPLIT, h, ex_f)
+        fc = dist.forecast(p, eligible, ex_f)
+        fc = {k: v.where(eligible) for k, v in fc.items()}
+        print(f"  calibration (z quantiles p10/p50/p90 {dist.zq[0.1]:+.2f}/{dist.zq[0.5]:+.2f}/{dist.zq[0.9]:+.2f};"
+              f" mean is {np.interp(float(fc['s'].loc[oos_dates].stack().median()), Z_GRID, dist.mean_factor):.2f}x the"
+              f" old point forecast at the median uncertainty):")
+        crow = {}
+        for tag, dates in [("IS 2012-19", is_dates), ("OOS 2020+", oos_dates)]:
+            crow[f"all stocks | {tag}"] = calibration(fc, y, dates)
+            crow[f"top {top} | {tag}"] = calibration(fc, y, dates, rank=fc["median_raw"], top=top)
+        print(pd.DataFrame(crow).T.to_string(formatters={
+            "n": "{:,.0f}".format, "realized/mean": "{:.2f}".format, "realized/old point": "{:.2f}".format,
+            **{c: "{:.0%}".format for c in ("below p50", "inside p10-p90", "below p10", "above p90")}}))
+        rel = reliability(fc, y, oos_dates)
+        print("  OOS realized vs forecast mean, by forecast decile: " + "  ".join(
+            f"D{d} {r.forecast:.1%}->{r.realized:.1%}" for d, r in rel.iterrows()))
+        rows2 = {"rank by old point (live)": evaluate(fc["median_raw"], y, top, oos_dates),
+                 "rank by forecast mean": evaluate(fc["mean"], y, top, oos_dates),
+                 "rank by p90 (upside tail)": evaluate(fc["p90"], y, top, oos_dates)}
+        print("  ranking variants, OOS 2020+ (live list keeps the old ranking unless one wins clearly):")
+        print("  " + fmt_table(pd.DataFrame(rows2).T, top).replace("\n", "\n  "))
     print("\nlift = how much bigger the top picks' range was than the average stock's over the same window.\n"
           "top_in_top10% = share of picks that landed in that window's top 10% of movers (random = 10%).\n"
           "realized/expected above the all-stocks figure = the base model underrates that group.\n"
+          "calibration: realized/mean should be ~1.00; 'old point' is the exp(log forecast) the list showed before\n"
+          "  Dec 15 (a median-type number, so realized/old point > 1 is expected); inside p10-p90 should be ~80%.\n"
           "A model must beat 'ATR% alone' out of sample to be worth more than a simple volatility sort.")
 
 
@@ -320,27 +443,32 @@ def main() -> None:
         for h in HORIZONS:
             window[h] = reports_within(up, last, sessions[:h]).reindex(p["close"].columns).fillna(False)
         tonight = window[1]
-    exp = {}
+    exp, dist = {}, {}
     for h in HORIZONS:
         y = forward_range(p["high"], p["low"], p["close"], h)
         ex = {k: p[k] for k in FLAGS}
         if earn is not None:
             ex = {"earn": forward_any(earn, h), **ex}
-        b, keys = fit(p, eligible, y, end, h, ex)
+        dm = fit_dist(p, eligible, y, end, h, ex)
         # Tonight's earnings come from Yahoo (EDGAR only knows a report once it's filed).
         if earn is not None:
             ex["earn"] = ex["earn"].copy()
             ex["earn"].loc[last] = window[h].reindex(ex["earn"].columns).fillna(False).to_numpy()
-        exp[h] = np.exp(predict(p, eligible, b, ex).loc[last])
+        fc = dm.forecast(p, eligible, ex)
+        dist[h] = {k: v.loc[last] for k, v in fc.items()}
+        exp[h] = dist[h]["median_raw"]          # ranking key: unchanged from the tested model
     rank_by = exp[a.horizon].dropna()
     s = rank_by.nlargest(a.top)
 
     def table(names) -> pd.DataFrame:
         names = list(names)
+        pct = lambda h, k: (dist[h][k][names] * 100).round(1)
         out = pd.DataFrame({
-            "expected_range": (exp[1][names] * 100).round(1).astype(str) + "%",
-            "exp_5d": (exp[5][names] * 100).round(1).astype(str) + "%",
-            "exp_10d": (exp[10][names] * 100).round(1).astype(str) + "%",
+            "expected_range": pct(1, "mean").astype(str) + "%",
+            "range_80%": pct(1, "p10").astype(str) + "-" + pct(1, "p90").astype(str) + "%",
+            "exp_5d": pct(5, "mean").astype(str) + "%",
+            "5d_80%": pct(5, "p10").astype(str) + "-" + pct(5, "p90").astype(str) + "%",
+            "exp_10d": pct(10, "mean").astype(str) + "%",
             "price": p["close"].loc[last, names].round(2),
             "ATR%": (p["atr_pct"].loc[last, names] * 100).round(1),
             "today_range/ATR": p["range_exp"].loc[last, names].round(1),
@@ -388,7 +516,7 @@ def main() -> None:
     session = pd.bdate_range(last + pd.Timedelta(days=1), periods=1)[0].date()
     print(f"\nWatch view for {session}: {len(trade)} independent ideas among the top {len(names)}"
           f" (grouped when 60-day market-adjusted return correlation >= 0.4 with every member; best non-earnings name shown per group):")
-    cols = [c for c in ["group", "names_in_group", "expected_range", "exp_5d", "price", "ATR%", "today_move",
+    cols = [c for c in ["group", "names_in_group", "expected_range", "range_80%", "exp_5d", "price", "ATR%", "today_move",
                         "in_progress", "also"] if c in trade]
     print(trade[cols].to_string())
     if tonight is None:
@@ -401,25 +529,31 @@ def main() -> None:
     print(f"[radar] plan file: scout/{plan.name}. Fill in BIAS and INVALIDATION for each name tonight.")
 
     # Save tonight's list so radar_score.py can grade it after the next session.
-    save_list(pd.DataFrame({
-        "ticker": names, "group": groups.values, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
-        "exp_10d": exp[10][names].values,
-        "reports_tonight": tonight[names].values if tonight is not None else "",
-    }), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
+    saved = {"ticker": names, "group": groups.values, "exp_1d": exp[1][names].values, "exp_5d": exp[5][names].values,
+             "exp_10d": exp[10][names].values,
+             "reports_tonight": tonight[names].values if tonight is not None else ""}
+    for h in HORIZONS:
+        for k in ("mean", "p10", "p90"):
+            saved[f"{k}_{h}d"] = dist[h][k][names].values
+    save_list(pd.DataFrame(saved), str(last.date()), "radar" if a.horizon == 1 else f"radar_{a.horizon}d")
     print(f"[radar] saved the top {len(names)} to tracker/radar_lists.csv (score them tomorrow: python radar_score.py)")
     if a.log_iv:
         from bread.iv import log_iv
         names = exp[1].dropna().nlargest(a.log_iv).index
         radar = pd.DataFrame({
             "price": p["close"].loc[last, names], "exp_1d": exp[1][names], "exp_5d": exp[5][names],
-            "exp_10d": exp[10][names], "atr_pct": p["atr_pct"].loc[last, names],
+            "exp_10d": exp[10][names], "mean_1d": dist[1]["mean"][names], "mean_5d": dist[5]["mean"][names],
+            "mean_10d": dist[10]["mean"][names], "atr_pct": p["atr_pct"].loc[last, names],
             "reports_10d": window[10][names] if window else np.nan,
         }, index=names)
         print(f"\n[iv] fetching option chains for the top {len(names)} names (~1-2 min)...")
         log_iv(radar, last)
-    print("\nexpected_range = tomorrow's high-low (incl. gap); exp_5d / exp_10d = high-low over the next 5 / 10 sessions.\n"
-          "These are expected to MOVE, not to go up. Direction and timing come from the morning plan:"
-          " in_play.py at 9:36, then your chart (VWAP, opening range, EMAs) and a plan card.")
+    print("\nexpected_range = tomorrow's AVERAGE high-low (incl. gap) for names like this; exp_5d / exp_10d = average high-low\n"
+          "over the next 5 / 10 sessions. range_80% = 8 in 10 such names land inside it (1 in 10 above the top end):\n"
+          "plan for the top end on a bad day, not the average. Until Dec 14 the list showed a median-type number about 10-15%\n"
+          "lower; the ranking itself is unchanged. radar_score.py tracks whether these numbers stay honest.\n"
+          "The radar forecasts SIZE only. It makes no direction call, by design (see FINDINGS 2026-12-15).\n"
+          "Direction is your read: in_play.py at 9:36, your chart (VWAP, opening range, EMAs), direction.py, a plan card.")
 
 
 if __name__ == "__main__":
