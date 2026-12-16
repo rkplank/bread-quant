@@ -318,6 +318,31 @@ the symbol-matching rule above, made before any sampled name was fetched:
 - Cost: a signal can use 2 of the 490 monthly symbols, so the full sample may not fit in one month. If the budget runs
   out, the rest is fetched next month before any result is read (the report won't combine until the sample is done).
 
+## 2026-12-16 (11:23 AM ET): insider test, Tiingo-sampled in-sample result — FAILS the bar under every honest booking
+
+User's run of `insider_untestable.py report` (seed 20261215, 450 of 7,475 untestable 2006-17 signals; 261 Tiingo
+symbols used). Holdout untouched.
+
+- **Sample status:** priced 140, screened out 117, unpriced 193 (43%: not listed 99, dates don't cover 55, no
+  history at the signal 21, Form 4 price mismatch 13, empty 3, ambiguous 2). 45 priced only under a later/final
+  ticker. Identity check: 87% of fetched names matched the insiders' own Form 4 price.
+- **Vanished names that could be priced:** mean 63-day abnormal vs IWM **+0.84%**, median **-1.95%**. None stopped
+  trading inside the hold (they vanished later, as suspected). Compare testable survivors: +4.20%.
+- **Combined (reading: unpriced at zero edge):** **+1.27%**, 95% bootstrap interval -0.67% to +3.14%, **t 1.32**.
+  Weights 29% testable / 71% untestable (screen pass rate 54%). Raw 19/81 weighting: +0.82%.
+- **Bounds:** unpriced left out +1.83%; unpriced at the testable mean +2.83% (the survivorship-biased number);
+  unpriced at -30% -8.03%. Stopped-without-merger at -100%: no change (none stopped).
+- **Pre-registered reading:** INCONCLUSIVE on coverage (43% unpriced > 20%), and **fail / fail** on mean > 2% and
+  t > 2. Only the survivorship-biased bound clears 2%. To clear, the unpriced names would need about +1.4% on
+  average, more than the priced vanished names (+0.84%) earned, and t would still sit near 2 at best.
+- **Read:** most of the +4.20% on testable names was survivorship. Corrected, small-cap cluster insider buying looks
+  like about +1% over IWM per 63 days after costs, not distinguishable from zero. Closing the 43% coverage gap
+  (QuantConnect) could at most bring it to the edge of the bar. Recommendation: do not spend the one-shot holdout on
+  this spec.
+- **DECISION (user, 2026-12-16 11:28 AM ET): stop this spec. The 2018+ holdout stays unused.** Not to be retried
+  as-is. The one variant still defensible on prior research (not on these results) is "opportunistic" insiders
+  (Cohen, Malloy & Pomorski 2012); it would need its own pre-registration and counts as variant 2.
+
 ## 2026-12-16 (9:45 PM ET Dec 15): unpriced booking settled + holdout conditions pre-registered (no 2018+ data touched)
 
 Written while the overnight Tiingo fetch runs. The smoke test gave coverage numbers only (15 of 15 fetched names
