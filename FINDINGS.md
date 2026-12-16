@@ -305,6 +305,19 @@ after the symbol quota resets. The filing-history dating above stays as a cross-
 - Not covered by the sample: the positive-years and portfolio conditions of the holdout verdict. They need a rule for
   the holdout before it runs (to be logged here then).
 
+## 2026-12-16 (12:15 AM): Tiingo matching amendment — before the smoke test, no sampled name fetched yet
+
+A manual check (LEH, TWTR, SHLDQ for Jan 2008) showed Tiingo files a dead company's whole history under its FINAL
+ticker (SHLDQ returned 2008 prices; LEH returned nothing). TWTR's empty answer was a bad probe (2013 IPO). Change to
+the symbol-matching rule above, made before any sampled name was fetched:
+
+- Candidates, in order: the Form 4 symbol at the signal, the same with the bankruptcy Q added (or dropped), then every
+  other symbol the company used on its Form 4 purchases (latest first), each with/without Q.
+- Only candidates with exactly one Tiingo listing covering the signal date count. Up to **2** are requested per signal;
+  the first that returns prices AND passes the Form 4 identity check is used. Otherwise unpriced.
+- Cost: a signal can use 2 of the 490 monthly symbols, so the full sample may not fit in one month. If the budget runs
+  out, the rest is fetched next month before any result is read (the report won't combine until the sample is done).
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.

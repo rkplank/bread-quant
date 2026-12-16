@@ -162,3 +162,35 @@ def as_ohlcv(df: pd.DataFrame | None) -> pd.DataFrame | None:
     out = pd.DataFrame({"Open": df["adjOpen"], "High": df["adjHigh"], "Low": df["adjLow"], "Close": df["adjClose"],
                         "Volume": df["adjVolume"], "RawClose": df["close"], "RawVolume": df["volume"]}).astype(float)
     return out[out["Close"] > 0]
+
+
+def candidates(form4_symbol, company_symbols=()) -> list[str]:
+    """Symbols to look for, in order: the Form 4 symbol at the signal, the same with a Q (bankruptcy) suffix, then
+    every other symbol the company used on its Form 4s (latest first), each also with Q. Tiingo files a dead
+    company's whole history under its FINAL ticker (SHLDQ, not SHLD)."""
+    out = []
+    for s in [form4_symbol, *company_symbols]:
+        s = norm(s)
+        if not s:
+            continue
+        q = s[:-1] if s.endswith("Q") and len(s) > 1 else s + "Q"     # add the bankruptcy Q, or drop it
+        for c in (s, q):
+            if c and c not in out:
+                out.append(c)
+    return out
+
+
+def covering(st: pd.DataFrame, form4_symbol, company_symbols, when: pd.Timestamp) -> tuple[list[str], str]:
+    """Candidate symbols with exactly one Tiingo listing covering `when`, in candidate order. Second value: the
+    first candidate's failure reason when none cover (no_symbol / not_listed / dates_dont_cover / ambiguous)."""
+    cands = candidates(form4_symbol, company_symbols)
+    if not cands:
+        return [], "no_symbol"
+    ok, first_why = [], None
+    for c in cands:
+        sym, why = match_symbol(st, c, when)
+        if sym:
+            ok.append(sym)
+        else:
+            first_why = first_why or why
+    return ok, first_why or "ok"
