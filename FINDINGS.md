@@ -339,6 +339,9 @@ symbols used). Holdout untouched.
   like about +1% over IWM per 63 days after costs, not distinguishable from zero. Closing the 43% coverage gap
   (QuantConnect) could at most bring it to the edge of the bar. Recommendation: do not spend the one-shot holdout on
   this spec.
+- **DECISION (user, 2026-12-16 11:28 AM ET): stop this spec. The 2018+ holdout stays unused.** Not to be retried
+  as-is. The one variant still defensible on prior research (not on these results) is "opportunistic" insiders
+  (Cohen, Malloy & Pomorski 2012); it would need its own pre-registration and counts as variant 2.
 
 ## 2026-12-16 (9:45 PM ET Dec 15): unpriced booking settled + holdout conditions pre-registered (no 2018+ data touched)
 
