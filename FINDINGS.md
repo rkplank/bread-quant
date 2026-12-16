@@ -213,6 +213,98 @@ Spec from the pricing thread (user approved the direction). My implementation ch
 - Separate later tests, not this one: LLM reading of surrounding filings, regime conditioning, congressional-leader
   overlay (45-day disclosure lag).
 
+## 2026-12-15 (late night): insider test reporting additions, made before any results were seen
+
+Added while the first in-sample run was still downloading; nobody had seen a number. **The pre-registered verdict rule
+is unchanged** (untestable signals still count at -30%; same four pass conditions). These are disclosure and plumbing:
+
+- **Untestable share:** the report prints, per period and per signal year, how many completed 63-day events are
+  untestable (no ticker or no Yahoo prices) and booked at the flat -30%.
+- **Breakeven line:** the average raw 63-day return (before 0.5% costs each way) the untestable signals would need for
+  the 63-day pass test (mean abnormal > 2% AND monthly t > 2) to clear, with testable names as measured; also the
+  breakeven for each half alone. Why: many 2006-2017 small caps vanished through takeovers at a premium, not
+  bankruptcy, so the -30% assumption could decide the verdict by itself. Breakeven below -30% = passes regardless;
+  far above a realistic takeover/bankruptcy mix = fails regardless; in between = the assumption decides, say so.
+- **Transient Yahoo failures:** yfinance answered "possibly delisted" for live tickers (AAON, ABR, ACM). Empty answers
+  are now retried twice in small batches before a name counts as untestable (all price loads, not just this test).
+- **`--report-only`:** reprints the in-sample report from the cache (prices of any age, names Yahoo refused earlier
+  asked again). A run with the same settings as an earlier one is never logged as a new variant (any mode); the
+  variant count is the number of distinct settings.
+
+## 2026-12-15 (6:37 PM ET run): insider test in-sample result, variant 1 — INCONCLUSIVE
+
+User's first in-sample run, spec settings (variant 1). **Holdout untouched.**
+
+- **Testable (still-listed) signals 2006-17:** 1,701 events. 63-day abnormal vs IWM **+4.20%** (median +1.09%),
+  t 4.53 over 128 months, 11 of 11 years positive, beat IWM 53%. This is a **survivorship-biased upper bound**:
+  every one of these companies survived to 2026.
+- **Untestable:** 7,478 of 9,179 in-sample signals (81%); 9,719 of 20,390 overall (no ticker 9,319, no prices 400).
+  At the flat -30% the verdict statistic prints -25.8% and the portfolio -100%. That is an **artifact of the booking
+  rule**, not a result: "no current ticker" mostly means the company vanished years after the signal, not during the
+  63-day hold. Breakeven: the untestable names would need about +1.5% mean abnormal for the mean to clear 2%.
+- **Verdict: inconclusive.** The flat -30% can't tell a buy that preceded a 2014 takeover from one that preceded a
+  bankruptcy inside the hold. Neither number above can be trusted on its own. Next: date the untestable signals
+  (below), then review in-sample again before the holdout.
+
+## 2026-12-15 (late night): untestable signals dated from SEC filing history — rule written BEFORE it is run
+
+This replaces the flat -30% for untestable signals. Written after the in-sample numbers above were seen (so it is a
+change to the in-sample booking, and logged as one) but **before the holdout has been run or the new rule has
+produced any number**. The four pass conditions and the 2018+ holdout are unchanged.
+
+- **Data:** EDGAR submissions API for each untestable company (all pages): periodic reports (10-K/10-Q and their
+  small-business, transition and foreign forms), deregistrations (Forms 15 and 25), merger documents (DEFM14A/C,
+  PREM14A/C, SC 14D9, SC TO-T, SC 13E3) and 8-Ks with Item 2.01 or 5.01.
+- **End date:** the first Form 15/25 filed on or after the last periodic report (less 30 days); if none, the last
+  periodic report + 100 days (the next one never came).
+- **Per signal and hold:** a periodic report filed after the exit, or an end date after the exit -> **alive**
+  (missing data). End date inside the hold -> **gone**, booked at -30% minus costs (the spec's existing mid-hold rule,
+  same as a priced name whose prices stop). No periodic reports at all, or reporting already stopped before the entry
+  -> **unknown** (missing data). A Form 25 followed by more periodic reports is an exchange switch, not an end.
+- **Merger flag (disclosure only):** a gone signal with merger documents within a year before the end date or an 8-K
+  Item 2.01/5.01 within 30 days of it. Counted and printed; it does not change the booking (-30% is harsh for these).
+- **Missing data, three bounds printed:** all at -30% (old rule), abnormal 0 before costs (IWM minus round-trip
+  costs), and abnormal equal to the period's testable mean. **The verdict uses the middle one (IWM minus costs)**,
+  pending the user's confirmation before any holdout run. Reason: the -30% bound is the artifact above, and the
+  testable mean is the survivorship-biased number; "no edge, paid costs" is the neutral assumption.
+- The breakeven line now moves only the missing-data signals (deaths in the hold stay at -30%).
+- The variants log gets a `booking` column (earlier rows: `flat-30`). Rebooking is not a new signal variant, but the
+  change itself is a degree of freedom, which is why it is logged here.
+
+## 2026-12-15 (late night): untestable sample priced from Tiingo — pre-registered BEFORE any Tiingo price is pulled
+
+The user declined paid survivorship-free data. Free route: price a random sample of the untestable signals from
+Tiingo's free tier (50 requests/hour, 500 unique symbols/month) and combine it with the testable names.
+`insider_untestable.py`. In-sample (2006-17) now; the 2018+ holdout gets the identical procedure next month, once,
+after the symbol quota resets. The filing-history dating above stays as a cross-check (and supplies merger flags).
+
+- **Sample:** 450 of the in-sample untestable signals with a completed 63-day window, stratified by signal year with
+  proportional allocation (largest remainder), seed **20261215**, numpy `default_rng`, drawn once and saved to
+  `results/insider_untestable_sample.csv` (the script refuses to redraw). The saved order is shuffled; the first 10
+  matched symbols are the smoke test.
+- **Smoke test bar:** at least 6 of the first 10 fetched symbols return prices that pass the identity check below.
+  Below that, stop and move to the fallback (QuantConnect cloud, free, no export).
+- **Symbol matching:** the Form 4 issuer trading symbol must appear in Tiingo's `supported_tickers` as a USD stock
+  whose start/end dates cover the signal date (7 days of slack). Two covering listings = ambiguous, unpriced.
+- **Identity check:** Tiingo's raw close within 5 days of the insiders' last trade must be within 2/3x to 1.5x of the
+  insiders' value-weighted Form 4 price. Otherwise unpriced (a reused ticker or wrong company).
+- **Universe screen (same as testable names):** close > $2 and 20-day dollar volume > $250k on the signal date;
+  market cap $50M-$2B where SEC shares are known. Where shares are unknown the cap screen is skipped and counted,
+  not dropped (dropping would bring back the survivorship this is meant to remove).
+- **Outcome:** same entry (next open after the filing), 63-session exit, costs and IWM benchmark as the main test,
+  split- and dividend-adjusted prices. **If prices stop inside the hold, book the last close** (not -30%).
+- **Combined estimate:** testable mean and sampled-untestable mean, weighted by each group's estimated size in the
+  screened universe: testable n; untestable N x (share of the priced sample that passes the screen). The raw 19/81
+  weighting is printed too. t = combined mean / bootstrap SE (2,000 draws, same seed; testable names resampled by
+  calendar month, the sample within year strata); 95% interval printed.
+- **Pass (unchanged thresholds):** combined mean 63-day abnormal > 2% and t > 2. The sampled-untestable mean is
+  printed against the breakeven it needs.
+- **Inconclusive if** more than 20% of the sample can't be priced.
+- **Sensitivities (printed, not the reading):** unpriced sample names at -30% abnormal; names whose prices stopped
+  without merger documents at -100%.
+- Not covered by the sample: the positive-years and portfolio conditions of the holdout verdict. They need a rule for
+  the holdout before it runs (to be logged here then).
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.

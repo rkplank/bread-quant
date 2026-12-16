@@ -153,3 +153,78 @@ def shares_at(hist: pd.DataFrame, when: pd.Timestamp, forward_years: int = 3) ->
         return float(before["shares"].iloc[-1])
     after = hist[(hist["filed"] > when) & (hist["filed"] <= when + pd.DateOffset(years=forward_years))]
     return float(after["shares"].iloc[0]) if len(after) else float("nan")
+
+
+# ---------------------------------------------------------------- filing history (dating untestable signals)
+
+FILINGS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+FILINGS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
+PERIODIC = {"10-K", "10-K405", "10-KSB", "10-KSB40", "10-KT", "10-Q", "10-QSB", "10-QT", "20-F", "40-F"}
+DEREG = {"15-12B", "15-12G", "15-15D", "15F-12B", "15F-12G", "15F-15D", "25", "25-NSE"}
+MERGER = {"DEFM14A", "DEFM14C", "PREM14A", "PREM14C", "SC 14D9", "SC TO-T", "SC 13E3"}
+MERGER_8K_ITEMS = {"2.01", "5.01"}       # completion of acquisition / change in control
+FILING_COLS = ["form", "filed", "items"]
+NEXT_REPORT_DAYS = 100                   # a reporting company files at least every ~3 months (10-Q/10-K deadlines)
+
+
+def _keep_filings(block: dict) -> pd.DataFrame:
+    if not block or "form" not in block:
+        return pd.DataFrame(columns=FILING_COLS)
+    n = len(block["form"])
+    df = pd.DataFrame({"form": block["form"], "filed": block.get("filingDate", [None] * n),
+                       "items": block.get("items", [""] * n)})
+    is8k = (df["form"] == "8-K") & df["items"].fillna("").str.contains("2.01|5.01", regex=True)
+    return df[df["form"].isin(PERIODIC | DEREG | MERGER) | is8k]
+
+
+def filing_history(cik: int, refresh: bool = False) -> pd.DataFrame:
+    """Periodic reports, deregistrations (Forms 15/25), merger documents and 8-K Items 2.01/5.01 for one CIK,
+    from EDGAR's submissions API (all pages). Cached as data_cache/insiders/filings/<cik>.csv."""
+    from bread.earnings import _get_json
+
+    path = DIR / "filings" / f"{int(cik)}.csv"
+    if path.exists() and not refresh:
+        return pd.read_csv(path, parse_dates=["filed"], dtype={"items": str})
+    sub = _get_json(FILINGS_URL.format(cik=int(cik)))
+    filings = sub.get("filings", {})
+    parts = [_keep_filings(filings.get("recent", {}))]
+    for f in filings.get("files", []):
+        parts.append(_keep_filings(_get_json(FILINGS_PAGE_URL.format(name=f["name"]))))
+    df = pd.concat(parts, ignore_index=True)
+    df["filed"] = pd.to_datetime(df["filed"], errors="coerce")
+    df = df.dropna(subset=["filed"]).drop_duplicates().sort_values("filed").reset_index(drop=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False)
+    return df
+
+
+def classify_untestable(hist: pd.DataFrame | None, entry: pd.Timestamp, exit_: pd.Timestamp) -> tuple[str, bool]:
+    """Status of an unpriceable signal over its hold [entry, exit_] from SEC filings alone (pre-registered,
+    FINDINGS 2026-12-15 'filing-history dating'):
+      'alive'   - a periodic report was filed after exit_, or the estimated end date is after exit_  -> missing data
+      'gone'    - estimated end date falls inside the hold                                           -> -30% (spec)
+      'unknown' - no periodic reports at all, or reporting had already stopped before entry          -> missing data
+    End date = first Form 15/25 filed on or after the last periodic report (minus 30 days), else last periodic
+    report + 100 days (the next one never came). A Form 25 followed by more periodic reports is an exchange
+    switch, not an end: only periodic reports after exit_ decide 'alive'.
+    Second value: merger flag (merger proxy / tender documents within a year before the end, or an 8-K Item
+    2.01/5.01 within 30 days of it); disclosure only."""
+    if hist is None or hist.empty:
+        return "unknown", False
+    per = hist.loc[hist["form"].isin(PERIODIC), "filed"]
+    if per.empty:
+        return "unknown", False
+    last_p = per.max()
+    if last_p > exit_:
+        return "alive", False
+    dereg = hist.loc[hist["form"].isin(DEREG) & (hist["filed"] >= last_p - pd.Timedelta(days=30)), "filed"]
+    end = dereg.min() if len(dereg) else last_p + pd.Timedelta(days=NEXT_REPORT_DAYS)
+    if end < entry:
+        return "unknown", False
+    if end > exit_:
+        return "alive", False
+    m_docs = hist[hist["form"].isin(MERGER) & (hist["filed"] >= end - pd.Timedelta(days=365))
+                  & (hist["filed"] <= end + pd.Timedelta(days=30))]
+    items = hist[(hist["form"] == "8-K") & ((hist["filed"] - end).abs() <= pd.Timedelta(days=30))]["items"]
+    m_8k = items.fillna("").str.split(",").apply(lambda xs: bool(MERGER_8K_ITEMS & {x.strip() for x in xs})).any()
+    return "gone", bool(len(m_docs) or m_8k)

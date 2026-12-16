@@ -5,8 +5,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from bread.insiders import parse_quarter, quarters, shares_at
-from insider_test import build_events, find_signals, outcome, portfolio, stats, verdict
+from bread.insiders import _keep_filings, classify_untestable, parse_quarter, quarters, shares_at
+from insider_test import (book_missing, breakeven, missing_mask, status_counts, build_events, find_signals, outcome, portfolio, stats, untestable_share, verdict,
+                          with_untestable_return)
 
 
 def _buys(rows):
@@ -152,3 +153,138 @@ def test_shares_at_and_quarters():
     from datetime import date
     q = quarters(today=date(2026, 12, 15))
     assert q[0] == "2006q1" and q[-1] == "2026q3"
+
+
+def _mixed_events(n_test=400, n_unt=200, mu=0.03, seed=1):
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2008-01-01", "2016-12-31")
+    sig = pd.to_datetime(rng.choice(days, n_test + n_unt))
+    unt = np.r_[np.zeros(n_test, bool), np.ones(n_unt, bool)]
+    abn = np.where(unt, -0.31, rng.normal(mu, 0.15, n_test + n_unt))
+    return pd.DataFrame({"signal": sig, "untestable": unt, "cost": 0.005, "abn_63": abn, "ret_63": abn,
+                         "gone_63": unt})                       # flat benchmark: ret == abn
+
+
+def test_untestable_share_by_year():
+    ev = _mixed_events()
+    tab = untestable_share(ev)
+    assert tab["events"].sum() == 600 and tab["untestable"].sum() == 200
+    assert ((tab["share"] > 0) & (tab["share"] < 1)).all()
+
+
+def test_rebook_and_breakeven_clear_the_pass_test_exactly():
+    ev = _mixed_events()
+    e0 = with_untestable_return(ev, -0.30)
+    assert e0["abn_63"].tolist() == pytest.approx(ev["abn_63"].tolist())    # -30% rebook reproduces the verdict input
+    be = breakeven(ev)
+    assert be["n_untestable"] == 200
+    # mean-only breakeven puts the overall mean at exactly 2%
+    assert stats(with_untestable_return(ev, be["mean_only"]), 63)["mean_abn"] == pytest.approx(0.02)
+    x = be["both"]
+    assert np.isfinite(x) and x >= be["mean_only"] - 1e-9
+    passing = stats(with_untestable_return(ev, x), 63)
+    assert passing["mean_abn"] > 0.02 and passing["t_month"] > 2
+    below = stats(with_untestable_return(ev, x - 0.0025), 63)
+    assert not (below["mean_abn"] > 0.02 and below["t_month"] > 2)
+    # verdict input is untouched: breakeven works on a copy
+    assert (ev.loc[ev["untestable"], "abn_63"] == -0.31).all()
+
+
+def test_breakeven_with_no_untestables_is_nan():
+    be = breakeven(_mixed_events(n_unt=0))
+    assert be["n_untestable"] == 0 and np.isnan(be["both"]) and np.isnan(be["mean_only"])
+
+
+def test_load_prices_retries_empty_answers(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    import bread.data as data
+
+    monkeypatch.setattr(data, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    idx = pd.bdate_range("2020-01-01", periods=5)
+    calls = []
+
+    def download(names, **kw):
+        calls.append(list(names))
+        frames = {}
+        for t in names:
+            ok = not (t == "AAON" and len(calls) == 1)                # transient "possibly delisted" on the first ask
+            ok = ok and t != "DEAD"
+            v = 1.0 if ok else np.nan
+            frames[t] = pd.DataFrame({c: v for c in data.FIELDS}, index=idx)
+        return pd.concat(frames, axis=1)
+
+    monkeypatch.setitem(sys.modules, "yfinance", types.SimpleNamespace(download=download))
+    out = data.load_prices(["AAON", "ABR", "DEAD"], start="2020-01-01")
+    assert set(out) == {"AAON", "ABR"}
+    assert calls == [["AAON", "ABR", "DEAD"], ["AAON", "DEAD"], ["DEAD"]]
+    meta = data._load_meta()
+    assert "DEAD" in meta["_missing"] and "AAON" not in meta["_missing"]
+    # report-only style: cached files of any age are reused, the refused name is asked for again
+    import os
+    for t in ("AAON", "ABR"):                                       # cache files from last week
+        os.utime(data._cache_path(t), (0, 1_700_000_000))
+    calls.clear()
+    out = data.load_prices(["AAON", "ABR", "DEAD"], start="2020-01-01", any_age=True, retry_missing=True)
+    assert calls[0] == ["DEAD"] and set(out) == {"AAON", "ABR"}
+
+
+def _hist(rows):
+    return pd.DataFrame({"form": [r[0] for r in rows], "filed": pd.to_datetime([r[1] for r in rows]),
+                         "items": [r[2] if len(r) > 2 else "" for r in rows]})
+
+
+E, X = pd.Timestamp("2010-03-01"), pd.Timestamp("2010-05-28")      # a 63-session hold
+
+
+def test_classify_untestable_alive_gone_unknown():
+    # kept filing 10-Qs past the exit: missing data
+    assert classify_untestable(_hist([("10-Q", "2010-02-10"), ("10-Q", "2010-08-10")]), E, X) == ("alive", False)
+    # Form 15 inside the hold after the last 10-K, with a merger proxy and an 8-K 2.01: gone, merger flagged
+    h = _hist([("10-K", "2010-01-15"), ("DEFM14A", "2009-12-01"), ("8-K", "2010-04-01", "2.01,3.01,5.01"),
+               ("15-12B", "2010-04-12")])
+    assert classify_untestable(h, E, X) == ("gone", True)
+    # no deregistration form: last report + 100 days falls inside the hold -> gone, no merger evidence
+    assert classify_untestable(_hist([("10-Q", "2009-12-01")]), E, X) == ("gone", False)
+    # last report + 100 days lands after the exit -> still alive at the exit
+    assert classify_untestable(_hist([("10-Q", "2010-04-20")]), E, X) == ("alive", False)
+    # Form 25 (exchange switch) followed by more 10-Qs: alive
+    h = _hist([("10-Q", "2010-02-10"), ("25-NSE", "2010-03-15"), ("10-Q", "2010-08-10")])
+    assert classify_untestable(h, E, X)[0] == "alive"
+    # reporting stopped long before the signal, or no periodic reports / no history at all
+    assert classify_untestable(_hist([("10-K", "2007-03-01")]), E, X) == ("unknown", False)
+    assert classify_untestable(_hist([("8-K", "2010-04-01", "2.01")]), E, X) == ("unknown", False)
+    assert classify_untestable(None, E, X) == ("unknown", False)
+
+
+def test_keep_filings_filters_forms_and_8k_items():
+    block = {"form": ["4", "10-Q", "8-K", "8-K", "15-12G", "SC 14D9"],
+             "filingDate": ["2010-01-01"] * 6, "items": ["", "", "2.02,9.01", "2.01,9.01", "", ""]}
+    assert list(_keep_filings(block)["form"]) == ["10-Q", "8-K", "15-12G", "SC 14D9"]
+
+
+def test_untestable_rows_dated_and_booked_by_rule():
+    bench = _px("2015-01-01", 400, np.full(400, 100.0), np.linspace(100, 140, 400))  # IWM rises
+    sig = pd.DataFrame({"issuer_cik": [5, 6, 7], "symbol": "x", "signal": bench.index[50], "n_insiders": 2,
+                        "value": 2e5})
+    status = {5: ("gone", True), 6: ("alive", False), 7: ("unknown", False)}
+    ev, c = build_events(sig, {}, {}, lambda cik, w: np.nan, bench, status_fn=lambda cik, e, x: status[cik])
+    ev = ev.set_index("issuer_cik")
+    assert ev.loc[5, "gone_63"] and not ev.loc[6, "gone_63"]
+    assert missing_mask(ev.reset_index()).tolist() == [False, True, True]
+    b = ev.loc[6, "bench_63"]
+    assert b > 0
+    z = book_missing(ev.reset_index(), "zero").set_index("issuer_cik")
+    assert z.loc[5, "ret_63"] == pytest.approx(-0.31)                 # died in the hold: -30% stays
+    assert z.loc[6, "abn_63"] == pytest.approx(-0.01) and z.loc[6, "ret_63"] == pytest.approx(b - 0.01)
+    t = book_missing(ev.reset_index(), "testable", {h: 0.05 for h in (21, 63, 126)}).set_index("issuer_cik")
+    assert t.loc[7, "abn_63"] == pytest.approx(0.05) and t.loc[5, "abn_63"] == pytest.approx(-0.31 - b)
+    d = book_missing(ev.reset_index(), "delist30").set_index("issuer_cik")
+    assert d.loc[6, "ret_63"] == pytest.approx(-0.31)
+    sc = status_counts(ev.reset_index())
+    assert sc["gone"] == 1 and sc["alive"] == 1 and sc["unknown"] == 1 and sc["merger_flag"] == 1
+    # breakeven moves only the missing-data rows
+    be = breakeven(ev.reset_index())
+    assert be["n_untestable"] == 2
