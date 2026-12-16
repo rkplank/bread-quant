@@ -93,6 +93,48 @@ def cmd_sample(a) -> None:
 
 # ---------------------------------------------------------------- fetch
 
+MAX_TRIES = 2          # Tiingo symbols tried per signal (each costs one of the 500 monthly symbols)
+
+
+def pick(st: pd.DataFrame, r, alts: list[str], px_fn) -> tuple[str | None, pd.DataFrame | None, str]:
+    """Try up to MAX_TRIES covering candidates in order (Form 4 symbol, its Q version, the company's other
+    symbols) until one returns prices that pass the Form 4 identity check. px_fn(sym) -> Tiingo frame, an empty
+    frame (nothing there), or None (not fetched yet). Returns (symbol, ohlcv, why)."""
+    from bread import tiingo
+
+    cands, why0 = tiingo.covering(st, r.symbol, alts, r.signal)
+    if not cands:
+        return None, None, why0
+    why = "tiingo_empty"
+    for i, c in enumerate(cands[:MAX_TRIES]):
+        raw = px_fn(c)
+        if raw is None:
+            return c, None, "not_fetched"
+        px = tiingo.as_ohlcv(raw)
+        if px is None:
+            why = "tiingo_empty"
+            continue
+        v = validate(px, r.insider_px, r.insider_trade)
+        if v.startswith("ok"):
+            return c, px, v + ("" if i == 0 and c == tiingo.norm(r.symbol) else ",alt_ticker")
+        why = v
+    return None, None, why
+
+
+def company_symbols(ciks) -> dict[int, list[str]]:
+    """Every trading symbol each company used on its Form 4 purchases (latest first), from the cached SEC data."""
+    from bread.insiders import load_purchases
+
+    b = load_purchases(verbose=False)
+    b = b[b["issuer_cik"].isin(set(int(c) for c in ciks))].sort_values("filed", ascending=False)
+    out: dict[int, list[str]] = {}
+    for cik, sym in zip(b["issuer_cik"].astype(int), b["symbol"].fillna("")):
+        lst = out.setdefault(cik, [])
+        if sym and sym not in lst:
+            lst.append(sym)
+    return out
+
+
 def load_sample() -> pd.DataFrame:
     if not SAMPLE.exists():
         raise SystemExit("Draw the sample first:  python insider_untestable.py sample")
@@ -105,26 +147,28 @@ def cmd_fetch(a) -> None:
     tiingo._key()
     s = load_sample()
     st = tiingo.supported_tickers()
-    todo = []
-    for r in s.itertuples():
-        sym, why = tiingo.match_symbol(st, r.symbol, r.signal)
-        if sym and sym not in todo:
-            todo.append(sym)
-    todo = todo[: a.limit] if a.limit else todo
-    left = [t for t in todo if tiingo.cached_prices(t) is None]
+    alts = company_symbols(s["issuer_cik"])
+    rows = list(s.itertuples())[: a.limit] if a.limit else list(s.itertuples())
+    pending = [r for r in rows if pick(st, r, alts.get(int(r.issuer_cik), []), tiingo.cached_prices)[2] == "not_fetched"]
     used = len(tiingo.used_this_month())
-    print(f"[tiingo] {len(todo)} symbols matched, {len(left)} not fetched yet; {used} of {tiingo.MONTHLY_SYMBOLS} "
-          f"symbols used this month. One request per {tiingo.SECONDS_PER_REQUEST}s: about "
-          f"{len(left) * tiingo.SECONDS_PER_REQUEST / 3600:.1f} hours. Safe to stop (Ctrl+C) and rerun; it resumes.")
-    for i, t in enumerate(left, 1):
+    print(f"[tiingo] {len(rows)} sampled signals, {len(pending)} still need a request; {used} of "
+          f"{tiingo.MONTHLY_SYMBOLS} symbols used this month (stops at {a.budget}). One request per "
+          f"{tiingo.SECONDS_PER_REQUEST}s: about {len(pending) * tiingo.SECONDS_PER_REQUEST / 3600:.1f}+ hours. "
+          "Safe to stop (Ctrl+C) and rerun; it resumes.")
+
+    def fetch(sym):
+        df = tiingo.fetch_prices(sym, a.budget)
+        n = 0 if df is None else len(df)
+        print(f"[tiingo]   {sym}: {n:,} days" + (f" ({df.index[0].date()} to {df.index[-1].date()})" if n else ""))
+        return df
+
+    for i, r in enumerate(pending, 1):
         try:
-            df = tiingo.fetch_prices(t, a.budget)
+            sym, _, why = pick(st, r, alts.get(int(r.issuer_cik), []), fetch)
         except tiingo.QuotaExceeded as e:
             print(f"[tiingo] stopping: {e}. Rerun later (hourly/daily limits) or next month (symbol limit).")
             return
-        n = 0 if df is None else len(df)
-        span = f"{df.index[0].date()} to {df.index[-1].date()}" if n else "nothing returned"
-        print(f"[tiingo] {i}/{len(left)} {t}: {n:,} days ({span})")
+        print(f"[tiingo] {i}/{len(pending)} signal {r.signal.date()} {r.symbol}: {why}")
     print("[tiingo] done. Next:  python insider_untestable.py report")
 
 
@@ -161,28 +205,20 @@ def outcome_lastprice(px: pd.DataFrame, bench: pd.DataFrame, signal: pd.Timestam
 
 
 def price_sample(s: pd.DataFrame, bench: pd.DataFrame, st: pd.DataFrame, px_fn, shares_fn, merger_fn,
-                 min_cap=50e6, max_cap=2e9, min_price=2.0, min_dollar_vol=250e3) -> pd.DataFrame:
+                 min_cap=50e6, max_cap=2e9, min_price=2.0, min_dollar_vol=250e3, alts: dict | None = None) -> pd.DataFrame:
     """One row per sampled signal with a status: priced (passes the same price/liquidity/cap screen as the
     testable names) / screened_out / unpriced (no symbol, not at Tiingo, mismatch...) / not_fetched."""
-    from bread import tiingo
-
     rows = []
     for r in s.itertuples():
         out = {"issuer_cik": r.issuer_cik, "symbol": r.symbol, "signal": r.signal, "abn": np.nan, "ret": np.nan,
                "stopped": False, "merger": False, "cap": np.nan, "why": ""}
-        sym, why = tiingo.match_symbol(st, r.symbol, r.signal)
-        raw = px_fn(sym) if sym else None
-        if sym and raw is None:
+        sym, px, v = pick(st, r, (alts or {}).get(int(r.issuer_cik), []), px_fn)
+        out["tiingo_symbol"], out["match"] = sym, v
+        if v == "not_fetched":
             out.update(status="not_fetched", why="not fetched yet")
             rows.append(out)
             continue
-        px = tiingo.as_ohlcv(raw) if sym else None
-        if sym is None or px is None:
-            out.update(status="unpriced", why=why if sym is None else "tiingo_empty")
-            rows.append(out)
-            continue
-        v = validate(px, r.insider_px, r.insider_trade)
-        if not v.startswith("ok"):
+        if px is None:
             out.update(status="unpriced", why=v)
             rows.append(out)
             continue
@@ -286,7 +322,8 @@ def cmd_report(a) -> None:
         except Exception:
             return False
 
-    samp = price_sample(s, iwm, tiingo.supported_tickers(), tiingo.cached_prices, shares_fn, merger_fn)
+    samp = price_sample(s, iwm, tiingo.supported_tickers(), tiingo.cached_prices, shares_fn, merger_fn,
+                        alts=company_symbols(s["issuer_cik"]))
     c = samp["status"].value_counts()
     print(f"\n=== Untestable sample (seed {meta['seed']}): {len(samp)} of {meta['population']:,} in-sample untestable "
           f"signals; {n_u:,} untestable and {len(tst):,} testable completed events now ===")
@@ -297,7 +334,10 @@ def cmd_report(a) -> None:
     nomatch = samp["why"].isin(["no_symbol", "not_listed", "dates_dont_cover", "ambiguous"])
     asked = samp[(samp["status"] != "not_fetched") & ~nomatch]
     good = (asked["status"] != "unpriced").mean() if len(asked) else float("nan")
-    print(f"  Tiingo lists a matching symbol for {1 - nomatch.mean():.0%} of the sample. Of the {len(asked)} fetched so "
+    print(f"  Tiingo lists a matching symbol for {1 - nomatch.mean():.0%} of the sample "
+          f"({int(samp['match'].fillna('').str.contains('alt_ticker').sum())} priced under a later/final ticker "
+          "such as a Q suffix). "
+          f"Of the {len(asked)} fetched so "
           f"far, {good:.0%} returned prices that match the insiders' Form 4 price (smoke-test bar: 6 of 10).")
     if c.get("not_fetched", 0):
         print(f"  {c['not_fetched']} still to fetch; the combined estimate prints once everything is fetched.")

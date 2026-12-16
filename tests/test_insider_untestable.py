@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from bread import tiingo
-from insider_untestable import (allocate, bootstrap, draw_sample, insider_price, mixture, outcome_lastprice,
+from insider_untestable import (allocate, pick, bootstrap, draw_sample, insider_price, mixture, outcome_lastprice,
                                 price_sample, validate)
 
 
@@ -161,3 +161,30 @@ def test_fetch_prices_stops_at_daily_cap(tmp_path, monkeypatch):
     (tmp_path / "_usage.json").write_text(json.dumps({"day": date.today().isoformat(), "day_requests": 995}))
     with pytest.raises(tiingo.QuotaExceeded):
         tiingo.fetch_prices("ANY", budget=490)
+
+
+def test_final_ticker_and_fallback_candidates():
+    assert tiingo.candidates("shld", ["SHLDQ", "SHLD"]) == ["SHLD", "SHLDQ"]
+    assert tiingo.candidates("LEH", ["LEHMQ"]) == ["LEH", "LEHQ", "LEHMQ", "LEHM"]
+    st = pd.DataFrame({"ticker": ["SHLDQ", "LEH", "LEHMQ"], "assetType": "Stock", "priceCurrency": "USD",
+                       "startDate": pd.Timestamp("2004-01-01"), "endDate": pd.to_datetime(["2019-01-01", "2008-09-30",
+                                                                                          "2012-01-01"])})
+    when = pd.Timestamp("2008-01-15")
+    px = _px("2007-06-01", 300, np.full(300, 50.0))
+    frame = pd.DataFrame({"adjOpen": px["Open"], "adjHigh": px["High"], "adjLow": px["Low"], "adjClose": px["Close"],
+                          "adjVolume": px["Volume"], "close": px["RawClose"], "volume": px["Volume"]})
+    row = lambda sym: pd.Series({"symbol": sym, "signal": when, "insider_px": 50.0,
+                                 "insider_trade": when - pd.Timedelta(days=2)})
+    # SHLD isn't listed; its Q version holds the history
+    sym, got, why = pick(st, row("SHLD"), [], lambda s: frame if s == "SHLDQ" else pd.DataFrame())
+    assert sym == "SHLDQ" and got is not None and why == "ok,alt_ticker"
+    # LEH is listed but empty at Tiingo: fall through to the company's final ticker LEHMQ
+    asked = []
+
+    def px_fn(s):
+        asked.append(s)
+        return frame if s == "LEHMQ" else pd.DataFrame()
+    sym, got, why = pick(st, row("LEH"), ["LEHMQ"], px_fn)
+    assert sym == "LEHMQ" and asked == ["LEH", "LEHMQ"]
+    # not fetched yet: stop at the first candidate that needs a request
+    assert pick(st, row("LEH"), ["LEHMQ"], lambda s: None)[2] == "not_fetched"
