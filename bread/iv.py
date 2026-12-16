@@ -13,6 +13,11 @@ when both are quoted, else last price (weekend runs often have no live quotes: `
 which). Yahoo's impliedVolatility is noisy on illiquid strikes; the straddle price is the more
 robust number.
 
+Wings (added 2026-12-16, for the short side of the pre-registered pricing test, FINDINGS 2026-12-16): the iron
+butterfly's long wings, one strike at least one straddle-mid away from the ATM strike on each side (call wing = lowest
+call strike >= K + mid, put wing = highest put strike <= K - mid), with their bid/ask as a % of spot. Rows logged
+before this date have no wings, so the short side can only be scored from Dec 16 on.
+
 Rows are appended to tracker/iv_log.csv (re-running the same night replaces that night's rows),
 next to the radar's own forecasts for the same names, so the two can be compared later.
 """
@@ -31,7 +36,9 @@ EARN_LOG_PATH = LOG_PATH.with_name("iv_earn_log.csv")
 COLUMNS = ["date", "ticker", "radar_rank", "price", "exp_1d", "exp_5d", "exp_10d", "atr_pct", "reports_10d",
            "expiry_near", "dte_near", "atm_strike", "atm_iv_near", "straddle_near_pct",
            "expiry_30", "dte_30", "atm_iv_30", "quoted",
-           "straddle_bid_pct", "straddle_ask_pct", "mean_1d", "mean_5d", "mean_10d", "next_earnings", "when"]
+           "straddle_bid_pct", "straddle_ask_pct", "mean_1d", "mean_5d", "mean_10d", "next_earnings", "when",
+           "wing_call_strike", "wing_call_bid_pct", "wing_call_ask_pct",
+           "wing_put_strike", "wing_put_bid_pct", "wing_put_ask_pct"]
 
 
 def _mid(row) -> tuple[float, bool]:
@@ -55,8 +62,35 @@ def atm(calls: pd.DataFrame, puts: pd.DataFrame, spot: float) -> dict:
     q = cq and pq
     bid = (float(c.get("bid", 0) or 0) + float(p.get("bid", 0) or 0)) / spot if q else np.nan
     ask = (float(c.get("ask", 0) or 0) + float(p.get("ask", 0) or 0)) / spot if q else np.nan
-    return {"strike": float(k), "iv": float(np.mean(ivs)) if ivs else np.nan,
-            "straddle_pct": (cm + pm) / spot, "quoted": q, "bid_pct": bid, "ask_pct": ask}
+    out = {"strike": float(k), "iv": float(np.mean(ivs)) if ivs else np.nan,
+           "straddle_pct": (cm + pm) / spot, "quoted": q, "bid_pct": bid, "ask_pct": ask}
+    out.update(wings(calls, puts, float(k), cm + pm, spot))
+    return out
+
+
+def _quote_pct(row, spot: float) -> tuple[float, float]:
+    bid, ask = float(row.get("bid", 0) or 0), float(row.get("ask", 0) or 0)
+    if ask <= 0:
+        return np.nan, np.nan            # no live ask: the wing can't be priced for a buyer
+    return bid / spot, ask / spot
+
+
+def wings(calls: pd.DataFrame, puts: pd.DataFrame, k: float, mid: float, spot: float) -> dict:
+    """Iron-butterfly wings one straddle-mid out from the ATM strike k (rounded outward to a listed strike)."""
+    out = {}
+    if not np.isfinite(mid) or mid <= 0:
+        return out
+    c = calls.loc[calls["strike"] >= k + mid].sort_values("strike")
+    p = puts.loc[puts["strike"] <= k - mid].sort_values("strike")
+    if len(c):
+        r = c.iloc[0]
+        b, a = _quote_pct(r, spot)
+        out.update(wing_call_strike=float(r["strike"]), wing_call_bid_pct=b, wing_call_ask_pct=a)
+    if len(p):
+        r = p.iloc[-1]
+        b, a = _quote_pct(r, spot)
+        out.update(wing_put_strike=float(r["strike"]), wing_put_bid_pct=b, wing_put_ask_pct=a)
+    return out
 
 
 def pick_expiries(expiries: list[str], asof: pd.Timestamp) -> tuple[str | None, str | None]:
@@ -89,7 +123,8 @@ def snapshot(ticker: str, spot: float, asof: pd.Timestamp) -> dict:
         out[f"dte_{tag}"] = (pd.Timestamp(e) - asof.normalize()).days
         if tag == "near":
             out.update(atm_strike=a["strike"], atm_iv_near=a["iv"], straddle_near_pct=a["straddle_pct"], quoted=a["quoted"],
-                       straddle_bid_pct=a["bid_pct"], straddle_ask_pct=a["ask_pct"])
+                       straddle_bid_pct=a["bid_pct"], straddle_ask_pct=a["ask_pct"],
+                       **{c: a[c] for c in a if c.startswith("wing_")})
         else:
             out["atm_iv_30"] = a["iv"]
     return out
