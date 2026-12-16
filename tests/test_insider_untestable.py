@@ -94,13 +94,17 @@ def test_mixture_weights_and_bootstrap():
     samp = pd.DataFrame({"signal": pd.to_datetime(rng.choice(days, n)), "status": status,
                          "abn": np.where(status == "priced", rng.normal(-0.05, 0.3, n), np.nan),
                          "stopped": False, "merger": False, "cap": 1e8, "bench": 0.0})
-    m = mixture(tst, samp, 7478)
+    m = mixture(tst, samp, 7478)                                       # unpriced at zero edge (-1% after costs)
     assert m["p_pass"] == pytest.approx(0.75)
     w = 7478 * 0.75 / (1700 + 7478 * 0.75)
     assert m["w_u"] == pytest.approx(w)
+    pr = samp.loc[samp["status"] == "priced", "abn"]
+    assert m["mean_u"] == pytest.approx((pr.sum() + 0.75 * 50 * -0.01) / (300 + 0.75 * 50))
     assert m["mean"] == pytest.approx((1 - w) * m["mean_t"] + w * m["mean_u"])
     assert (1 - w) * m["mean_t"] + w * m["breakeven_u"] == pytest.approx(0.02)
-    worse = mixture(tst, samp, 7478, unpriced_abn=-0.30)
+    ex = mixture(tst, samp, 7478, unpriced="exclude")
+    assert ex["mean_u"] == pytest.approx(pr.mean())
+    worse = mixture(tst, samp, 7478, unpriced="delist30")
     assert worse["mean"] < m["mean"]
     bs = bootstrap(tst, samp, 7478, b=200)
     assert bs["lo"] < bs["mean"] < bs["hi"] and bs["se"] > 0
