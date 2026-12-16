@@ -318,6 +318,38 @@ the symbol-matching rule above, made before any sampled name was fetched:
 - Cost: a signal can use 2 of the 490 monthly symbols, so the full sample may not fit in one month. If the budget runs
   out, the rest is fetched next month before any result is read (the report won't combine until the sample is done).
 
+## 2026-12-16 (9:45 PM ET Dec 15): unpriced booking settled + holdout conditions pre-registered (no 2018+ data touched)
+
+Written while the overnight Tiingo fetch runs. The smoke test gave coverage numbers only (15 of 15 fetched names
+matched their Form 4 prices; 35% of the sample has no Tiingo listing). **No return of any sampled name has been
+printed or seen.** The 2018+ holdout has not been touched.
+
+**1. Booking of names that stay unpriceable (user's decision):** like IWM minus costs (abnormal 0 before costs,
+-1% after the 0.5% each-way small-cap cost). Applies to sample names Tiingo can't price (assumed to pass the universe
+screen at the same rate as the priced sample) and to the SEC-dated cross-check. Reason: the flat -30% produced the
+fake -100% portfolio, and the testable mean carries the survivorship bias this exercise removes; zero edge is the
+honest "we don't know". Bounds printed alongside: -30% raw minus costs, the testable mean, and left out. The >20%
+unpriced = INCONCLUSIVE rule stays.
+
+**2. Holdout procedure (2018+, run once, next month after the Tiingo quota resets):** same as in-sample. All
+testable names priced; a fresh 450-signal stratified sample of the 2018+ untestable signals (seed 20261215, drawn
+once, saved before any fetch), priced through Tiingo with the same matching, identity check, screen and exit rules;
+unpriced at zero edge. All four conditions are required:
+
+- **Mean:** combined 63-day abnormal (screen-weighted mixture) > 2%.
+- **t:** combined mean / bootstrap SE > 2 (2,000 draws; testable by calendar month, sample within year strata).
+- **Positive years (new rule):** for each signal year 2018+ with at least 10 completed events (testable plus
+  untestable), the combined year mean = (n_T,y x mean_T,y + N_U,y x p_pass x mean_U,y) / (n_T,y + N_U,y x p_pass).
+  p_pass is pooled over the whole sample. mean_U,y is that year's sample mean (unpriced at zero edge) if the year has
+  at least 15 sampled signals, otherwise the pooled sample mean. Pass: combined mean > 0 in at least 60% of those years.
+- **Portfolio (new rule, simulation):** the spec's max-10 equal-weight portfolio can't run on a sample, so simulate
+  it. 500 runs, seed 20261215. In each run, every 2018+ untestable signal enters the event list with probability
+  p_pass; its 63-day return is drawn (with replacement) from that signal year's sampled outcomes (pooled if under 15),
+  unpriced draws booked at IWM minus costs over that signal's own window. Testable events keep their real returns.
+  Positions with no daily prices are marked at entry cost until their exit. Pass: the **median** simulated total
+  return beats QQQ buy-and-hold over the same dates. The share of runs beating QQQ is printed too.
+- Kill rule unchanged: fail -> this line of work stops. No re-tuning on the holdout.
+
 ## 2026-12-15 (night): radar run cleanup after the pivot
 
 The watch view and plan file now print only with `--watchlist`; the footer no longer points at the retired 9:36 routine.

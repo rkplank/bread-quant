@@ -204,6 +204,13 @@ def outcome_lastprice(px: pd.DataFrame, bench: pd.DataFrame, signal: pd.Timestam
     return {"ret": r, "bench": b, "abn": r - b, "stopped": bool(stopped)}
 
 
+def window_return(bench: pd.DataFrame, signal: pd.Timestamp, hold: int = PRIMARY) -> float:
+    """IWM next-open to close of session `hold`: the benchmark an unpriced signal is measured against."""
+    j0 = int(bench.index.searchsorted(signal, side="right"))
+    jx = j0 + hold - 1
+    return float(bench["Close"].iloc[jx] / bench["Open"].iloc[j0] - 1) if jx < len(bench) else np.nan
+
+
 def price_sample(s: pd.DataFrame, bench: pd.DataFrame, st: pd.DataFrame, px_fn, shares_fn, merger_fn,
                  min_cap=50e6, max_cap=2e9, min_price=2.0, min_dollar_vol=250e3, alts: dict | None = None) -> pd.DataFrame:
     """One row per sampled signal with a status: priced (passes the same price/liquidity/cap screen as the
@@ -211,7 +218,7 @@ def price_sample(s: pd.DataFrame, bench: pd.DataFrame, st: pd.DataFrame, px_fn, 
     rows = []
     for r in s.itertuples():
         out = {"issuer_cik": r.issuer_cik, "symbol": r.symbol, "signal": r.signal, "abn": np.nan, "ret": np.nan,
-               "stopped": False, "merger": False, "cap": np.nan, "why": ""}
+               "stopped": False, "merger": False, "cap": np.nan, "why": "", "bench": window_return(bench, r.signal)}
         sym, px, v = pick(st, r, (alts or {}).get(int(r.issuer_cik), []), px_fn)
         out["tiingo_symbol"], out["match"] = sym, v
         if v == "not_fetched":
@@ -248,28 +255,42 @@ def price_sample(s: pd.DataFrame, bench: pd.DataFrame, st: pd.DataFrame, px_fn, 
 
 # ---------------------------------------------------------------- combine
 
-def mixture(tst: pd.DataFrame, samp: pd.DataFrame, n_untestable: int, unpriced_abn: float | None = None,
+UNPRICED_RULES = {"zero": "like IWM minus costs (the reading)", "delist30": "-30% raw minus costs",
+                  "testable": "at the testable names' mean", "exclude": "left out (like the priced ones)"}
+
+
+def mixture(tst: pd.DataFrame, samp: pd.DataFrame, n_untestable: int, unpriced: str = "zero",
             stopped_nomerger_ret: float | None = None) -> dict:
     """Universe mean = testable mean and sampled-untestable mean, weighted by each group's estimated size in the
-    screened universe: testable n_T; untestable N_U x (share of priced sample names that pass the screen).
-    Optional sensitivities: unpriced sample names booked at abnormal `unpriced_abn` (as if they pass the screen);
-    stopped names without merger documents re-booked at raw `stopped_nomerger_ret` minus costs."""
+    screened universe: testable n_T; untestable N_U x p_pass (share of the priced sample that passes the screen).
+    Sample names Tiingo can't price are assumed to pass the screen at the same rate p_pass and are booked by
+    `unpriced` (pre-registered reading: 'zero' = abnormal 0 before costs, i.e. IWM minus 1% round trip; bounds
+    'delist30', 'testable', 'exclude'). Sensitivity: stopped names without merger documents re-booked at raw
+    `stopped_nomerger_ret` minus costs."""
     t = tst[f"abn_{PRIMARY}"].dropna()
     pr = samp[samp["status"] == "priced"].copy()
     if stopped_nomerger_ret is not None and len(pr):
         m = pr["stopped"] & ~pr["merger"]
         cost = pr.loc[m, "cap"].map(lambda c: cost_for(c) if np.isfinite(c) else 0.005)
         pr.loc[m, "abn"] = stopped_nomerger_ret - 2 * cost - pr.loc[m, "bench"]
-    vals = pr["abn"]
-    n_scr = int((samp["status"] == "screened_out").sum())
-    if unpriced_abn is not None:
-        vals = pd.concat([vals, pd.Series(unpriced_abn, index=range((samp["status"] == "unpriced").sum()))])
-    n_in = len(vals)
-    p_pass = n_in / (n_in + n_scr) if n_in + n_scr else np.nan
+    n_pr, n_scr = len(pr), int((samp["status"] == "screened_out").sum())
+    p_pass = n_pr / (n_pr + n_scr) if n_pr + n_scr else np.nan
+    up = samp[samp["status"] == "unpriced"]
+    if unpriced == "zero":
+        u_abn = pd.Series(-0.01, index=up.index)
+    elif unpriced == "delist30":
+        u_abn = -0.31 - up["bench"]
+    elif unpriced == "testable":
+        u_abn = pd.Series(float(t.mean()), index=up.index)
+    else:
+        u_abn = pd.Series(dtype=float)
+    u_abn = u_abn.dropna()
+    w_unp = len(u_abn) * (p_pass if np.isfinite(p_pass) else 0)          # unpriced names expected in the universe
+    denom = n_pr + w_unp
+    mean_u = float((pr["abn"].sum() + p_pass * u_abn.sum()) / denom) if denom and n_pr else np.nan
     w_u = n_untestable * p_pass / (len(t) + n_untestable * p_pass) if np.isfinite(p_pass) else np.nan
-    mean_u = float(vals.mean()) if n_in else np.nan
     mean = (1 - w_u) * float(t.mean()) + w_u * mean_u
-    return {"mean": mean, "mean_t": float(t.mean()), "mean_u": mean_u, "n_t": len(t), "n_u": n_in,
+    return {"mean": mean, "mean_t": float(t.mean()), "mean_u": mean_u, "n_t": len(t), "n_u": n_pr,
             "p_pass": p_pass, "w_u": w_u,
             "breakeven_u": (0.02 - (1 - w_u) * float(t.mean())) / w_u if w_u else np.nan}
 
@@ -361,9 +382,12 @@ def cmd_report(a) -> None:
     w0 = n_u / (n_u + len(tst))
     unscr = w0 * base["mean_u"] + (1 - w0) * base["mean_t"]
     print(f"  (raw {1 - w0:.0%}/{w0:.0%} weighting, as if every untestable name passed the screen: {unscr:+.2%})")
-    print("Sensitivities (combined mean):")
-    for label, kw in (("unpriced sample names at -30% abnormal", {"unpriced_abn": -0.30}),
-                      ("stopped names without merger documents at -100%", {"stopped_nomerger_ret": -1.0})):
+    print("Bounds: unpriced sample names booked (combined mean | untestable mean):")
+    for rule, label in UNPRICED_RULES.items():
+        mm = mixture(tst, samp, n_u, unpriced=rule)
+        print(f"  {label:<40} {mm['mean']:+.2%} | {mm['mean_u']:+.2%}")
+    print("Sensitivity (combined mean):")
+    for label, kw in (("stopped names without merger documents at -100%", {"stopped_nomerger_ret": -1.0}),):
         print(f"  {label:<50} {mixture(tst, samp, n_u, **kw)['mean']:+.2%}")
     print("\n=== Pre-registered reading (in-sample estimate; the verdict is the 2018+ holdout) ===")
     if unp > MAX_UNPRICED:
