@@ -150,3 +150,14 @@ def test_fetch_prices_caches_paces_and_respects_budget(tmp_path, monkeypatch):
     with pytest.raises(tiingo.QuotaExceeded):
         tiingo.fetch_prices("THIRD", budget=2)
     assert tiingo.used_this_month() == ["OLD", "NOPE"]
+
+
+def test_fetch_prices_stops_at_daily_cap(tmp_path, monkeypatch):
+    import json
+    from datetime import date
+
+    monkeypatch.setattr(tiingo, "DIR", tmp_path)
+    monkeypatch.setenv("TIINGO_API_KEY", "k")
+    (tmp_path / "_usage.json").write_text(json.dumps({"day": date.today().isoformat(), "day_requests": 995}))
+    with pytest.raises(tiingo.QuotaExceeded):
+        tiingo.fetch_prices("ANY", budget=490)

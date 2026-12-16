@@ -7,7 +7,7 @@ symbols used this month, and refuses to go over a budget you set. API key: env v
 Cache: data_cache/tiingo/
   supported_tickers.csv   Tiingo's symbol list (ticker, exchange, assetType, priceCurrency, startDate, endDate)
   px/<SYMBOL>.csv         full daily history as Tiingo returned it (raw and adjusted OHLCV)
-  _usage.json             {"YYYY-MM": [symbols asked for], "last_request": epoch seconds}
+  _usage.json             {"YYYY-MM": [symbols asked for], "last_request": epoch seconds, "day", "day_requests"}
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ DIR = CACHE_DIR / "tiingo"
 TICKERS_URL = "https://apimedia.tiingo.com/docs/tiingo/daily/supported_tickers.zip"
 PRICES_URL = "https://api.tiingo.com/tiingo/daily/{sym}/prices"
 MONTHLY_SYMBOLS = 500
+DAILY_REQUESTS = 1000
 SECONDS_PER_REQUEST = 75          # 48/hour, under the 50/hour cap
 
 
@@ -122,11 +123,17 @@ def fetch_prices(sym: str, budget: int, start: str = "2005-06-01") -> pd.DataFra
     used = u.setdefault(month, [])
     if sym not in used and len(used) >= budget:
         raise QuotaExceeded(f"{len(used)} symbols used this month (budget {budget})")
+    day = date.today().isoformat()
+    if u.get("day") != day:
+        u["day"], u["day_requests"] = day, 0
+    if u["day_requests"] >= DAILY_REQUESTS - 10:
+        raise QuotaExceeded(f"{u['day_requests']} requests today (daily cap {DAILY_REQUESTS})")
     wait = u.get("last_request", 0) + SECONDS_PER_REQUEST - time.time()
     if wait > 0:
         time.sleep(wait)
     r = requests.get(PRICES_URL.format(sym=sym), params={"startDate": start, "token": _key()}, timeout=60)
     u["last_request"] = time.time()
+    u["day_requests"] = u.get("day_requests", 0) + 1
     if sym not in used:
         used.append(sym)
     _save_usage(u)
