@@ -22,7 +22,10 @@ Paper trade per row, held to the near expiry (that's the only exit we can price 
 Entries use the evening's quotes; a real fill would come the next morning at a different price. Names on the
 same night are correlated (one market move hits them all), so the t-stat is computed across nights.
 
-Usage:  python straddle_paper.py            # settle every expired row, print the scorecard
+Usage:  python straddle_paper.py            # before the verdict date: counts and data quality only
+
+ONE LOOK (FINDINGS 2026-12-16, pricing test pre-registration): returns are hidden until the verdict date so nobody can
+stop early on a lucky stretch. The verdict itself comes from the pre-registered scorer, not from this table.
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ from bread.iv import LOG_PATH
 OUT = Path(__file__).resolve().parent / "tracker" / "straddle_paper.csv"
 PER_CONTRACT = 0.65          # Fidelity options commission, per contract
 EXIT_KEEP = 0.98             # sell the ITM leg at 98% of intrinsic
+VERDICT_DATE = pd.Timestamp("2027-03-13")   # first weekend after the Mar 12, 2027 expiry (FINDINGS 2026-12-16)
 
 
 def horizon_forecast(row: pd.Series) -> float:
@@ -138,8 +142,16 @@ def main() -> None:
     if df.empty:
         print("Nothing to settle yet.")
         return
-    df.to_csv(OUT, index=False, float_format="%.5g")
     n_open = int((df["status"] == "open").sum())
+    if pd.Timestamp(now.date()) < VERDICT_DATE:
+        settled = df[df["status"] == "settled"]
+        print("PAPER ONLY. Returns are hidden until the pre-registered verdict date "
+              f"({VERDICT_DATE.date()}); see FINDINGS 2026-12-16.\n")
+        print(f"straddles logged and priceable: {len(df)}  settled: {len(settled)}  open: {n_open}")
+        print(f"expiry weeks settled: {settled['expiry'].nunique()}  "
+              f"with live ask: {int(settled['premium_ask_pct'].notna().sum())}")
+        return
+    df.to_csv(OUT, index=False, float_format="%.5g")
     print("PAPER ONLY. Data collection, not a trade signal. Project rule: no options until a base strategy is proven.\n")
     summ = summarize(df)
     if summ.empty:

@@ -381,6 +381,98 @@ The watch view and plan file now print only with `--watchlist`; the footer no lo
 New guard: if Yahoo hasn't posted today's bar yet (happened twice on Dec 15), the run says STALE DATA and saves nothing
 (no list, no IV log), so a stale run can't overwrite or pollute the pricing data. `--stale-ok` for market holidays.
 
+## 2026-12-16: options pricing test, pre-registered (radar forecast vs implied move) — written before any straddle has settled
+
+Paper only, whatever it shows. The project guardrail (no options until a base strategy is proven) is not lifted by a
+pass. This replaces the kill criteria of "Change 4" (2026-12-15) before any of its data could be scored: the earliest
+logged near expiry is Dec 18, so no outcome exists yet. Change 4 and this spec count as ONE test (pricing variant 1).
+Any later change to anything below is variant 2 and gets its own entry.
+
+**Question.** Does the radar know something about the size of the coming move that the options market hasn't priced?
+Selling options wins on average (implied usually runs above realized: the variance risk premium), so "the short side
+made money" proves nothing about the radar. The radar only counts if the names it picks beat trading every name.
+
+### What the logged data can and can't support (read first)
+
+1. **Forecast and straddle measure different things.** `mean_5d` is the expected high-low range over 5 sessions; a
+   straddle pays the terminal move |S_T - K|. For a random walk the terminal move averages about half the range, more
+   with gaps (earnings), less with intraday reversal, and the ratio isn't measured. So "forecast > implied" in absolute
+   terms isn't checkable without a calibration we don't have. **Design choice: rank within each cohort** (the ratio
+   cancels between names with the same expiry and earnings status) instead of an absolute threshold.
+2. **No wing quotes before today.** A defined-risk short (iron butterfly) needs the long wings' prices, and
+   `iv_log.csv` only had the ATM straddle. Pricing wings off Black-Scholes would ignore skew and flatter the short side.
+   **Fix in this PR:** `bread/iv.py` now logs wings (strike, bid, ask), one straddle-mid out from the ATM strike, rounded
+   outward to a listed strike. **The short side can only use nights logged after this change** (pull before tonight's run).
+3. **Live bid/ask only since Dec 15.** Earlier rows have no ask, so they're out.
+4. **Evening quotes, morning fills.** The log is the prior close's quotes; a real order goes in the next morning. Handled
+   with a 2% fill haircut and an earnings timing rule (below). Still a proxy.
+5. **Independence is the binding limit, not row count.** 100 names a night share one market: a calm week makes every
+   long straddle lose together. The unit for t-stats is the **expiry week**, not the trade. By mid-January there are
+   only ~4-5 usable expiry weeks, two of them holiday weeks. **No verdict is possible in January**; the earlier
+   "60-100 events" figure counted trades as if independent, which overstates the evidence.
+6. Population is the radar's top 100 (big expected movers, attention stocks), weekly-option names only. A result says
+   nothing about other stocks. Early exercise and dividends are ignored (weekly ATM, small effect).
+
+### Rules
+
+**Eligible row** (`iv_log.csv` for the weekly track; `iv_log.csv` + `iv_earn_log.csv` for the earnings track): live
+quotes (`quoted` true, straddle bid and ask present), straddle spread (ask - bid) / mid <= 25%, `mean_5d` present,
+near expiry h = 4 to 6 NYSE sessions after the log date (monthly-only names drop out). One entry per (ticker, expiry):
+the first eligible night. Radar fair move = `mean_5d` x sqrt(h / 5). Signal r = fair move / straddle mid.
+
+**Earnings status** from `next_earnings` / `when`: in window if the report falls after the log date and on or before
+expiry. Blank `next_earnings` with `reports_10d` true = unknown, excluded from both tracks. An earnings entry must be
+placeable before the report: AMC report on day d+1 or later, BMO on d+2 or later (d = log date); unknown timing needs
+d+2 or later.
+
+**Two tracks, ranked separately:**
+- **Weekly track:** no earnings in window. Cohort = expiry date. Long = top quintile of r in the cohort, short = bottom quintile.
+- **Earnings track:** report in window, one entry per report (the last placeable night). Cohort = report week
+  (Mon-Fri). Long = top half of r, short = bottom half (too few events per week for quintiles).
+
+**Trades (per share of underlying):**
+- Long straddle: pay ask x 1.02 + $0.0195 (3 contracts x $0.65 / 100). Payoff = |S_T - K| x 0.98 at the expiry close.
+  Return = (payoff - cost) / cost.
+- Short iron butterfly: credit = straddle bid x 0.98 - call-wing ask - put-wing ask - $0.026 (4 legs). No trade if
+  credit <= 0 or a wing is missing (counted and reported). Expiry value = intrinsic of the four legs at the close;
+  closing an in-the-money spread costs intrinsic x 1.02 + $0.0065 per leg closed. Return = P&L / max loss, max loss =
+  wider wing width - credit.
+- **Baseline for each side:** the same trade on every eligible name in the cohort.
+- Settle on raw (split-adjusted only if a split happened in the window) closes; a split or delisting in the window drops
+  the row and is reported.
+
+**Minimums (else no verdict):** weekly track >= 12 expiry weeks and >= 150 trades in each traded quintile; earnings
+track >= 100 placeable reports (>= 50 per half) across >= 5 report weeks.
+
+**One look.** Before the verdict date the scorer prints counts and data quality only (rows, quote coverage, wing
+coverage, spread filter drops), never returns or correlations. Verdict date: the first weekend after the
+**March 12, 2027** expiry (12 weekly expiries from Dec 24). If a minimum isn't met then, one extension to the
+**April 16, 2027** expiry; still short = INCONCLUSIVE, and the line is killed for thin data. Mid-January is a data
+quality check only. `straddle_paper.py` now enforces this too: before the verdict date it prints counts, not returns.
+
+### Pass / fail (pre-registered)
+
+| Test | Pass if | Why this bar |
+|---|---|---|
+| **Information** (each track; gate for that track's trading tests) | Mean within-cohort Spearman correlation between r and realized/implied (abs(S_T - S_0) / straddle mid) > 0 with **t >= 2.0** across cohorts | Spread-free, threshold-free: does the radar rank the misses at all? |
+| **Trading** (4 tests: weekly long, weekly short, earnings long, earnings short) | (a) mean return after costs > 0 with **t >= 2.5** across cohorts (2.5 not 2.0: four tries, Bonferroni); (b) beats that side's trade-everything baseline, mean cohort difference > 0 with **t >= 2.0**; (c) mean still > 0 with the 5 best trades removed | (a) beats spreads; (b) it's the radar, not the variance premium; (c) not carried by a few lottery tickets (the insider test's lesson) |
+
+Reported but not gates: per-cohort table, worst cohort, share of P&L from the top 5 trades, short side's worst single
+loss vs max loss, mid-fill returns (optimistic bound), the naked short straddle at bid (information only, untradeable
+under the guardrail).
+
+**Readings and kills:**
+- Information test fails on a track -> that track is dead. No re-tuning of quintiles, horizon, filters, the sqrt
+  scaling or the haircut.
+- Information passes, no trading test passes -> the radar sees something but not enough to beat costs. Dead for trading.
+- Only the trade-everything short baseline makes money -> that's the known variance premium with crash risk, not a
+  radar edge. Not a pass; testing it would need its own registration.
+- A side passes -> still paper. Next step would be a separately registered paper period with real morning quotes from
+  Fidelity, and the no-options guardrail still applies until a base strategy is proven.
+
+Scorer (`pricing_test.py`, with tests on synthetic data) is to be written and merged before the mid-January data check,
+implementing exactly these rules; any rule it can't implement as written gets an amendment entry here first.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
