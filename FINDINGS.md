@@ -473,6 +473,48 @@ under the guardrail).
 Scorer (`pricing_test.py`, with tests on synthetic data) is to be written and merged before the mid-January data check,
 implementing exactly these rules; any rule it can't implement as written gets an amendment entry here first.
 
+## 2026-12-18: industry-relative reversal (IRRX), Step 0 pre-check, pre-registered (written before any data is pulled)
+
+**Idea.** Dai, Medhat, Novy-Marx & Rizova (2023): buy last month's losers and sell winners, measured *relative to their
+industry*, skipping stocks with earnings news. Reported post-2001 0.58%/mo long-short, t=3.29, gross, nearly as strong
+in large caps. Plain reversal is dead post-2001 (0.18%/mo, t=0.62, same paper). Rationale: paid for providing
+liquidity to non-informed sellers. Approved by the user 2026-12-18 as the next test.
+
+**Why Step 0 is a proxy.** The Open Source Asset Pricing library does NOT carry an industry-relative reversal signal
+(checked its SignalDoc.csv: only plain `STreversal`, `IndMom` 6-month and `IndRetBig`), and its single-stock returns come
+from CRSP via WRDS, which we don't use (WRDS terms: academic only). So the check uses free, CRSP-built,
+survivorship-free *portfolio* returns (Ken French library; OSAP as a cross-check) and splits plain reversal into its
+industry part and its within-industry part:
+
+`STR(t) = alpha + b * INDREV(t) + c * MKT(t) + e`, Newey-West t-stats, 6 lags.
+
+- STR (primary) = French 2x3 size x prior-month sort, **Big-LoPRIOR minus Big-HiPRIOR** (big caps: the only universe he
+  could trade). Report only: French ST_Rev (all sizes) and OSAP STreversal value-weighted decile long-short.
+- INDREV = French 49 industries (value-weighted): long the 10 with the lowest prior-month return, short the 10 highest,
+  equal weight.
+- MKT = French Mkt-RF. alpha = the reversal return left after hedging out industry moves = the IRRX proxy.
+- Known bias: no earnings-news filter, and the 2x3 sort is coarse, so the proxy should understate IRRX.
+- Survivorship: none. French and OSAP portfolios are built from CRSP including delisting returns.
+
+**Periods.** Validity 1964-01 to 2004-12. Test 2005-01 to latest. Recent 2015-01 to latest.
+
+**Gates (primary series only):**
+1. Validity: 1964-2004 alpha t >= 2.0. If not, the proxy is blind where the effect is documented -> **INCONCLUSIVE**,
+   and we do not build or re-tune the proxy.
+2. Test: 2005+ alpha >= **0.25%/mo** with t >= **2.0**. (0.25%/mo is about one month's round-trip cost of a large-cap
+   long-short rebalanced monthly; anything below can't survive costs.)
+3. Recent: 2015+ alpha > 0.
+
+PASS = all three. Given validity, missing 2 or 3 = **FAIL -> IRRX is killed, not tuned** (no other periods, bar,
+size cut, industry count or lag). PASS only earns the next step: a separately pre-registered single-stock backtest on
+point-in-time S&P 500 with the SEC 8-K earnings filter, judged against QQQ buy-and-hold after costs and short-term tax.
+
+**Honest prior.** Even a PASS here is a long-short, gross number. Long-only with 3-5 names keeps maybe half of it,
+then pays costs and ordinary-income tax. Beating QQQ buy-and-hold on that is unlikely; this check mostly decides
+whether the idea deserves the expensive build.
+
+Script: `irrx_precheck.py` (tests: `tests/test_irrx_precheck.py`, synthetic data only). Result: _pending, the user runs it_.
+
 ## Big picture so far
 
 No purely technical rule we tested (including daily-bar episodic pivots and the 60-day intraday ORB) beats buying and holding the index
